@@ -1351,18 +1351,31 @@
                             </h2>
                         </div>
 
-                        <!-- Selector de puesto para resaltar valores en matrices -->
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <label for="step2MeasSelect" style="font-size: 12.5px; font-weight: 700; color: #475569;">Puesto:</label>
-                            <select id="step2MeasSelect" class="anexo2-select" onchange="changeMeasurement(this.value)" style="padding: 5px 12px; font-size: 12.5px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px;">
-                                @forelse($allMeasurements as $mOption)
-                                    <option value="{{ $mOption->id }}" {{ $selectedMeasurement && $selectedMeasurement->id === $mOption->id ? 'selected' : '' }}>
-                                        Punto {{ $mOption->point_number }}: {{ $mOption->puesto_trabajo ?: 'Puesto '.$mOption->point_number }} (Score REBA: {{ $mOption->calculated_score_final ?? $mOption->score_final }})
-                                    </option>
-                                @empty
-                                    <option value="">Sin mediciones registradas</option>
-                                @endforelse
-                            </select>
+                        <!-- Selector de puesto y botón de descarga Word -->
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <label for="step2MeasSelect" style="font-size: 12.5px; font-weight: 700; color: #475569;">Puesto:</label>
+                                <select id="step2MeasSelect" class="anexo2-select" onchange="changeMeasurement(this.value)" style="padding: 5px 12px; font-size: 12.5px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px;">
+                                    @forelse($allMeasurements as $mOption)
+                                        <option value="{{ $mOption->id }}" {{ $selectedMeasurement && $selectedMeasurement->id === $mOption->id ? 'selected' : '' }}>
+                                            Punto {{ $mOption->point_number }}: {{ $mOption->puesto_trabajo ?: 'Puesto '.$mOption->point_number }} (Score REBA: {{ $mOption->calculated_score_final ?? $mOption->score_final }})
+                                        </option>
+                                    @empty
+                                        <option value="">Sin mediciones registradas</option>
+                                    @endforelse
+                                </select>
+                            </div>
+
+                            <button type="button" class="btn-download-sheet" id="btnDownloadStep2Word" onclick="downloadRebaMatricesDoc()"
+                                title="Descargar Matrices Normativas REBA compatible con Microsoft Word (.doc) en formato vertical Carta">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="7 10 12 15 17 10" />
+                                    <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                                <span>Descargar Word (.doc)</span>
+                            </button>
                         </div>
                     </div>
 
@@ -3962,6 +3975,382 @@ Genera la redacción técnica especializada dividida obligatoriamente en los sig
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
             showActionToast('¡Descarga iniciada! Anexo 2 para Word.');
+        }
+
+        // =========================================================================
+        // GENERADOR HTML COMPATIBLE MICROSOFT WORD — PASO 2 (MATRICES NORMATIVAS REBA)
+        // =========================================================================
+        const currentRebaScores = @json($rebaScores);
+        const currentRebaPuesto = @json($selectedMeasurement ? ($selectedMeasurement->puesto_trabajo ?: 'Evaluación General') : 'Evaluación General');
+        const currentRebaArea = @json($selectedMeasurement ? ($selectedMeasurement->area_sector ?: 'Producción') : 'Producción');
+        const currentRebaActivityFlags = @json([
+            'estatica' => !empty($selectedMeasurement->actividad_estatica),
+            'repetitiva' => !empty($selectedMeasurement->actividad_repetitiva),
+            'inestable' => !empty($selectedMeasurement->actividad_inestable)
+        ]);
+
+        function generateRebaMatricesWordHtml() {
+            const sc = currentRebaScores || {
+                tronco_final: 1, cuello_final: 1, piernas_final: 1, score_tabla_a: 1, score_a: 1,
+                brazo_final: 1, antebrazo_final: 1, muneca_final: 1, score_tabla_b: 1, score_b: 1,
+                score_c: 1, score_actividad: 0, score_final: 1,
+                risk_level: 'Inapreciable', action_level: 'Nivel 0: No es necesaria acción'
+            };
+
+            const curTronco = parseInt(sc.tronco_final, 10) || 1;
+            const curCuello = parseInt(sc.cuello_final, 10) || 1;
+            const curPiernas = parseInt(sc.piernas_final, 10) || 1;
+            const curScoreTablaA = parseInt(sc.score_tabla_a, 10) || 1;
+            const curScoreA = parseInt(sc.score_a, 10) || 1;
+
+            const curBrazo = parseInt(sc.brazo_final, 10) || 1;
+            const curAntebrazo = parseInt(sc.antebrazo_final, 10) || 1;
+            const curMuneca = parseInt(sc.muneca_final, 10) || 1;
+            const curScoreTablaB = parseInt(sc.score_tabla_b, 10) || 1;
+            const curScoreB = parseInt(sc.score_b, 10) || 1;
+
+            const curScoreC = parseInt(sc.score_c, 10) || 1;
+            const curScoreAct = parseInt(sc.score_actividad, 10) || 0;
+            const curScoreFinal = parseInt(sc.score_final, 10) || 1;
+
+            const tableAData = {
+                1: {1:{1:1,2:2,3:3,4:4}, 2:{1:2,2:3,3:4,4:5}, 3:{1:3,2:4,3:5,4:6}},
+                2: {1:{1:2,2:3,3:4,4:5}, 2:{1:3,2:4,3:5,4:6}, 3:{1:4,2:5,3:6,4:7}},
+                3: {1:{1:2,2:4,3:5,4:6}, 2:{1:4,2:5,3:6,4:7}, 3:{1:5,2:6,3:7,4:8}},
+                4: {1:{1:3,2:5,3:6,4:7}, 2:{1:5,2:6,3:7,4:8}, 3:{1:6,2:7,3:8,4:9}},
+                5: {1:{1:4,2:6,3:7,4:8}, 2:{1:6,2:7,3:8,4:9}, 3:{1:7,2:8,3:9,4:9}}
+            };
+
+            const tableBData = {
+                1: {1:{1:1,2:2,3:2}, 2:{1:1,2:2,3:3}},
+                2: {1:{1:1,2:2,3:3}, 2:{1:2,2:3,3:4}},
+                3: {1:{1:3,2:4,3:5}, 2:{1:4,2:5,3:5}},
+                4: {1:{1:4,2:5,3:5}, 2:{1:5,2:6,3:7}},
+                5: {1:{1:6,2:7,3:8}, 2:{1:7,2:8,3:8}},
+                6: {1:{1:7,2:8,3:8}, 2:{1:8,2:9,3:9}}
+            };
+
+            const tableCData = {
+                1:  {1:1, 2:1, 3:1, 4:2, 5:3, 6:3, 7:4, 8:5, 9:6, 10:7, 11:7, 12:7},
+                2:  {1:1, 2:2, 3:2, 4:3, 5:4, 6:4, 7:5, 8:6, 9:6, 10:7, 11:7, 12:8},
+                3:  {1:2, 2:3, 3:3, 4:3, 5:4, 6:5, 7:6, 8:7, 9:7, 10:8, 11:8, 12:8},
+                4:  {1:3, 2:4, 3:4, 4:4, 5:5, 6:6, 7:7, 8:8, 9:8, 10:9, 11:9, 12:9},
+                5:  {1:4, 2:4, 3:4, 4:5, 5:6, 6:7, 7:8, 8:8, 9:9, 10:9, 11:9, 12:9},
+                6:  {1:6, 2:6, 3:6, 4:7, 5:8, 6:8, 7:9, 8:9, 9:10, 10:10, 11:10, 12:10},
+                7:  {1:7, 2:7, 3:7, 4:8, 5:9, 6:9, 7:9, 8:10, 9:10, 10:11, 11:11, 12:11},
+                8:  {1:8, 2:8, 3:8, 4:9, 5:10, 6:10, 7:10, 8:10, 9:10, 10:11, 11:11, 12:11},
+                9:  {1:9, 2:9, 3:9, 4:10, 5:10, 6:10, 7:11, 8:11, 9:11, 10:12, 11:12, 12:12},
+                10: {1:10, 2:10, 3:10, 4:11, 5:11, 6:11, 7:11, 8:12, 9:12, 10:12, 11:12, 12:12},
+                11: {1:11, 2:11, 3:11, 4:11, 5:12, 6:12, 7:12, 8:12, 9:12, 10:12, 11:12, 12:12},
+                12: {1:12, 2:12, 3:12, 4:12, 5:12, 6:12, 7:12, 8:12, 9:12, 10:12, 11:12, 12:12}
+            };
+
+            // Construir filas Tabla A
+            let subHeadersA = '';
+            for (let c = 1; c <= 3; c++) {
+                for (let p = 1; p <= 4; p++) {
+                    subHeadersA += `<th style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f8fafc;">${p}</th>`;
+                }
+            }
+            let rowsHtmlA = '';
+            for (let trVal = 1; trVal <= 5; trVal++) {
+                let leftTh = (trVal === 1) ? `<th rowspan="5" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 8.0pt; font-weight: bold; background-color: #f1f5f9; vertical-align: middle;">Tronco</th>` : '';
+                let cells = '';
+                for (let cVal = 1; cVal <= 3; cVal++) {
+                    for (let pVal = 1; pVal <= 4; pVal++) {
+                        let val = tableAData[trVal][cVal][pVal];
+                        let isH = (trVal === curTronco && cVal === curCuello && (pVal === curPiernas || (pVal === 4 && curPiernas >= 4)));
+                        let bg = isH ? 'background-color: #2563eb; color: #ffffff; font-weight: bold;' : '';
+                        cells += `<td style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; text-align: center; ${bg}">${val}</td>`;
+                    }
+                }
+                rowsHtmlA += `<tr>${leftTh}<th style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f1f5f9;">${trVal}</th>${cells}</tr>`;
+            }
+
+            // Construir filas Tabla B
+            let subHeadersB = '';
+            for (let ab = 1; ab <= 2; ab++) {
+                for (let m = 1; m <= 3; m++) {
+                    subHeadersB += `<th style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f8fafc;">${m}</th>`;
+                }
+            }
+            let rowsHtmlB = '';
+            for (let brVal = 1; brVal <= 6; brVal++) {
+                let leftTh = (brVal === 1) ? `<th rowspan="6" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 8.0pt; font-weight: bold; background-color: #f1f5f9; vertical-align: middle;">Brazo</th>` : '';
+                let cells = '';
+                for (let abVal = 1; abVal <= 2; abVal++) {
+                    for (let mVal = 1; mVal <= 3; mVal++) {
+                        let val = tableBData[brVal][abVal][mVal];
+                        let isH = (brVal === curBrazo && abVal === curAntebrazo && mVal === curMuneca);
+                        let bg = isH ? 'background-color: #2563eb; color: #ffffff; font-weight: bold;' : '';
+                        cells += `<td style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; text-align: center; ${bg}">${val}</td>`;
+                    }
+                }
+                rowsHtmlB += `<tr>${leftTh}<th style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f1f5f9;">${brVal}</th>${cells}</tr>`;
+            }
+
+            // Construir filas Tabla C
+            let colHeadersC = '';
+            for (let b = 1; b <= 12; b++) {
+                colHeadersC += `<th style="border: 1.0pt solid #000000; padding: 2pt 2pt; font-size: 8.0pt; background-color: #f1f5f9;">${b}</th>`;
+            }
+            let rowsHtmlC = '';
+            for (let aRow = 1; aRow <= 12; aRow++) {
+                let leftTh = (aRow === 1) ? `<th rowspan="12" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 7.5pt; font-weight: bold; background-color: #f1f5f9; vertical-align: middle;">Puntuación A</th>` : '';
+                let cells = '';
+                for (let bCol = 1; bCol <= 12; bCol++) {
+                    let valC = tableCData[aRow][bCol];
+                    let isH = (aRow === curScoreA && bCol === curScoreB);
+                    let bg = isH ? 'background-color: #2563eb; color: #ffffff; font-weight: bold;' : '';
+                    cells += `<td style="border: 1.0pt solid #000000; padding: 2pt 2pt; font-size: 8.0pt; text-align: center; ${bg}">${valC}</td>`;
+                }
+                rowsHtmlC += `<tr>${leftTh}<th style="border: 1.0pt solid #000000; padding: 2pt 2pt; font-size: 8.0pt; background-color: #f1f5f9;">${aRow}</th>${cells}</tr>`;
+            }
+
+            const actNotes = [];
+            if (currentRebaActivityFlags.estatica) actNotes.push('+1: Una o más partes del cuerpo estáticas (> 1 minuto).');
+            if (currentRebaActivityFlags.repetitiva) actNotes.push('+1: Movimientos repetitivos (> 4 veces por minuto).');
+            if (currentRebaActivityFlags.inestable) actNotes.push('+1: Cambios posturales importantes o posturas inestables.');
+
+            return `<!DOCTYPE html>
+<html xmlns:v="urn:schemas-microsoft-com:vml"
+      xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="ProgId" content="Word.Document">
+<meta name="Generator" content="Microsoft Word 15">
+<meta name="Originator" content="Microsoft Word 15">
+<!--[if gte mso 9]>
+<xml>
+  <w:WordDocument>
+    <w:View>Print</w:View>
+    <w:Zoom>100</w:Zoom>
+    <w:DoNotOptimizeForBrowser/>
+  </w:WordDocument>
+</xml>
+<![endif]-->
+<style>
+  @page WordSection1 {
+    size: 21.59cm 27.94cm; /* Carta / Letter */
+    margin: 1.2cm 1.5cm 1.0cm 1.5cm; /* Mismo tamaño de hoja y márgenes que los demás pasos */
+    mso-header-margin: 35.4pt;
+    mso-footer-margin: 35.4pt;
+    mso-paper-source: 0;
+  }
+  div.WordSection1 {
+    page: WordSection1;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 8.5pt !important;
+    color: #000000;
+    width: 100%;
+  }
+  table {
+    border-collapse: collapse;
+    border: 1.0pt solid #000000;
+    font-family: Arial, sans-serif !important;
+  }
+  td, th {
+    border: 1.0pt solid #000000;
+    vertical-align: middle;
+    font-family: Arial, sans-serif !important;
+  }
+  .sum-tbl {
+    width: 320pt;
+    margin-bottom: 6pt;
+    border-collapse: collapse;
+    border: 1.5pt solid #000000;
+    font-size: 8.5pt;
+  }
+  .sum-tbl th {
+    padding: 3pt 6pt;
+    font-size: 9.0pt;
+    font-weight: bold;
+    text-align: left;
+    background-color: #deebf7;
+  }
+  .sum-tbl td {
+    padding: 2.5pt 6pt;
+    font-size: 8.5pt;
+  }
+  .yellow-row td {
+    background-color: #ffff00 !important;
+    font-weight: bold !important;
+  }
+  .caption-txt {
+    font-size: 8.0pt;
+    font-style: italic;
+    color: #334155;
+    margin-top: 2pt;
+    margin-bottom: 10pt;
+  }
+</style>
+</head>
+<body style="font-family: Arial, sans-serif; font-size: 8.5pt; mso-ansi-font-size: 8.5pt; margin: 0; padding: 0;">
+<!--StartFragment-->
+<div class="WordSection1" style="font-family: Arial, sans-serif; font-size: 8.5pt; mso-ansi-font-size: 8.5pt; color: #000000; width: 100%;">
+
+    <div align="center" style="text-align: center; margin-bottom: 8pt;">
+        <p style="margin: 0; font-size: 11.0pt; font-weight: bold; text-transform: uppercase;">MÉTODO REBA (Rapid Entire Body Assessment)</p>
+        <p style="margin: 0; font-size: 9.5pt; font-weight: bold; text-transform: uppercase; color: #475569;">MATRICES NORMATIVAS NTP 601 / ISO 11226</p>
+    </div>
+
+    <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; margin-bottom: 10pt; font-size: 8.5pt;">
+        <tr>
+            <td width="25%" style="padding: 3pt 6pt; font-weight: bold; background-color: #deebf7;">Puesto Evaluado:</td>
+            <td width="35%" style="padding: 3pt 6pt; font-weight: bold;">${escapeHtml(currentRebaPuesto)}</td>
+            <td width="15%" style="padding: 3pt 6pt; font-weight: bold; background-color: #deebf7;">Área:</td>
+            <td width="25%" style="padding: 3pt 6pt;">${escapeHtml(currentRebaArea)}</td>
+        </tr>
+        <tr>
+            <td style="padding: 3pt 6pt; font-weight: bold; background-color: #deebf7;">Puntuación Final REBA:</td>
+            <td style="padding: 3pt 6pt; font-weight: bold;">${curScoreFinal} / 15</td>
+            <td style="padding: 3pt 6pt; font-weight: bold; background-color: #deebf7;">Nivel de Riesgo:</td>
+            <td style="padding: 3pt 6pt; font-weight: bold;">${escapeHtml(sc.risk_level || '')} (${escapeHtml(sc.action_level || '')})</td>
+        </tr>
+    </table>
+
+    <!-- TABLA A -->
+    <table class="sum-tbl">
+        <tr><th colspan="2">Tabla A: Tronco, Cuello y Piernas (Grupo A)</th></tr>
+        <tr><td>Tronco</td><td align="center" style="text-align:center; font-weight:bold; width:45pt;">${curTronco}</td></tr>
+        <tr><td>Cuello</td><td align="center" style="text-align:center; font-weight:bold;">${curCuello}</td></tr>
+        <tr><td>Piernas</td><td align="center" style="text-align:center; font-weight:bold;">${curPiernas}</td></tr>
+        <tr class="yellow-row"><td>Puntuación Tabla A (Total A: ${curScoreA})</td><td align="center" style="text-align:center;">${curScoreTablaA}</td></tr>
+    </table>
+    <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border-collapse: collapse; border: 1.0pt solid #000000; font-family: Arial, sans-serif; text-align: center; margin-bottom: 4pt;">
+        <thead>
+            <tr>
+                <th colspan="2" rowspan="2" style="border: 1.0pt solid #000000; background: #ffffff;"></th>
+                <th colspan="12" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 8.0pt; font-weight: bold; background-color: #f8fafc;">Cuello</th>
+            </tr>
+            <tr>
+                <th colspan="4" style="border: 1.0pt solid #000000; padding: 2pt; font-size: 8.0pt; background-color: #f1f5f9;">1</th>
+                <th colspan="4" style="border: 1.0pt solid #000000; padding: 2pt; font-size: 8.0pt; background-color: #f1f5f9;">2</th>
+                <th colspan="4" style="border: 1.0pt solid #000000; padding: 2pt; font-size: 8.0pt; background-color: #f1f5f9;">3</th>
+            </tr>
+            <tr>
+                <th colspan="2" style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f8fafc;">Piernas</th>
+                ${subHeadersA}
+            </tr>
+        </thead>
+        <tbody>${rowsHtmlA}</tbody>
+    </table>
+    <p class="caption-txt">Tabla A. Evaluación biomecánica del Grupo A (Tronco, Cuello y Piernas).</p>
+
+    <!-- TABLA B -->
+    <table class="sum-tbl">
+        <tr><th colspan="2">Tabla B: Brazos, Antebrazos y Muñecas (Grupo B)</th></tr>
+        <tr><td>Brazos</td><td align="center" style="text-align:center; font-weight:bold; width:45pt;">${curBrazo}</td></tr>
+        <tr><td>Antebrazos</td><td align="center" style="text-align:center; font-weight:bold;">${curAntebrazo}</td></tr>
+        <tr><td>Muñecas</td><td align="center" style="text-align:center; font-weight:bold;">${curMuneca}</td></tr>
+        <tr class="yellow-row"><td>Puntuación Tabla B (Total B: ${curScoreB})</td><td align="center" style="text-align:center;">${curScoreTablaB}</td></tr>
+    </table>
+    <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border-collapse: collapse; border: 1.0pt solid #000000; font-family: Arial, sans-serif; text-align: center; margin-bottom: 4pt;">
+        <thead>
+            <tr>
+                <th colspan="2" rowspan="2" style="border: 1.0pt solid #000000; background: #ffffff;"></th>
+                <th colspan="6" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 8.0pt; font-weight: bold; background-color: #f8fafc;">Antebrazo</th>
+            </tr>
+            <tr>
+                <th colspan="3" style="border: 1.0pt solid #000000; padding: 2pt; font-size: 8.0pt; background-color: #f1f5f9;">1</th>
+                <th colspan="3" style="border: 1.0pt solid #000000; padding: 2pt; font-size: 8.0pt; background-color: #f1f5f9;">2</th>
+            </tr>
+            <tr>
+                <th colspan="2" style="border: 1.0pt solid #000000; padding: 2pt 3pt; font-size: 8.0pt; background-color: #f8fafc;">Muñeca</th>
+                ${subHeadersB}
+            </tr>
+        </thead>
+        <tbody>${rowsHtmlB}</tbody>
+    </table>
+    <p class="caption-txt">Tabla B. Evaluación biomecánica del Grupo B (Brazos, Antebrazos y Muñecas).</p>
+
+    <!-- TABLA C -->
+    <table class="sum-tbl">
+        <tr><th colspan="2">Tabla C: Intersección Puntuación A vs B y Puntuación Final</th></tr>
+        <tr><td>Puntuación Total A</td><td align="center" style="text-align:center; font-weight:bold; width:45pt;">${curScoreA}</td></tr>
+        <tr><td>Puntuación Total B</td><td align="center" style="text-align:center; font-weight:bold;">${curScoreB}</td></tr>
+        <tr><td>Puntuación Tabla C</td><td align="center" style="text-align:center; font-weight:bold;">${curScoreC}</td></tr>
+        <tr><td>Actividad Muscular</td><td align="center" style="text-align:center; font-weight:bold;">+${curScoreAct}</td></tr>
+        <tr class="yellow-row"><td>Puntuación Final REBA</td><td align="center" style="text-align:center;">${curScoreFinal} / 15</td></tr>
+    </table>
+    <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border-collapse: collapse; border: 1.0pt solid #000000; font-family: Arial, sans-serif; text-align: center; margin-bottom: 4pt;">
+        <thead>
+            <tr>
+                <th colspan="2" rowspan="2" style="border: 1.0pt solid #000000; background: #ffffff;"></th>
+                <th colspan="12" style="border: 1.0pt solid #000000; padding: 3pt; font-size: 8.0pt; font-weight: bold; background-color: #f8fafc;">Puntuación B</th>
+            </tr>
+            <tr>${colHeadersC}</tr>
+        </thead>
+        <tbody>${rowsHtmlC}</tbody>
+    </table>
+    <p class="caption-txt">Tabla C. Consolidación Score C (${curScoreC}) + Actividad Muscular (+${curScoreAct}) = Puntuación Final ${curScoreFinal}.${actNotes.length ? ' Factores aplicados: ' + actNotes.join(' ') : ''}</p>
+
+    <!-- CRITERIOS DE ACCIÓN -->
+    <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border-collapse: collapse; border: 1.0pt solid #000000; font-family: Arial, sans-serif; text-align: center; margin-top: 6pt;">
+        <thead>
+            <tr style="background-color: #deebf7;">
+                <th width="20%" style="padding: 3pt 4pt; font-size: 8.0pt;">Puntuación Final</th>
+                <th width="20%" style="padding: 3pt 4pt; font-size: 8.0pt;">Nivel de Acción</th>
+                <th width="25%" style="padding: 3pt 4pt; font-size: 8.0pt;">Nivel de Riesgo</th>
+                <th width="35%" style="padding: 3pt 4pt; font-size: 8.0pt;">Acción Requerida</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr style="${curScoreFinal === 1 ? 'background-color: #fff2cc; font-weight: bold;' : ''}">
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">1</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Nivel 0</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Inapreciable</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">No es necesaria acción</td>
+            </tr>
+            <tr style="${curScoreFinal >= 2 && curScoreFinal <= 3 ? 'background-color: #fce4d6; font-weight: bold;' : ''}">
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">2 - 3</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Nivel 1</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Bajo</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Puede ser necesaria la acción</td>
+            </tr>
+            <tr style="${curScoreFinal >= 4 && curScoreFinal <= 7 ? 'background-color: #fef3c7; font-weight: bold;' : ''}">
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">4 - 7</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Nivel 2</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Medio</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Es necesaria la acción</td>
+            </tr>
+            <tr style="${curScoreFinal >= 8 && curScoreFinal <= 10 ? 'background-color: #ffedd5; font-weight: bold;' : ''}">
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">8 - 10</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Nivel 3</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Alto</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Es necesaria la acción pronto</td>
+            </tr>
+            <tr style="${curScoreFinal >= 11 ? 'background-color: #fee2e2; font-weight: bold;' : ''}">
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">11 - 15</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Nivel 4</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Muy Alto</td>
+                <td style="padding: 2.5pt 4pt; font-size: 8.0pt;">Es necesaria la acción de inmediato</td>
+            </tr>
+        </tbody>
+    </table>
+
+</div>
+<!--EndFragment-->
+</body>
+</html>`;
+        }
+
+        function downloadRebaMatricesDoc() {
+            const html = generateRebaMatricesWordHtml();
+            const blob = new Blob(['\ufeff' + html], {
+                type: 'application/msword;charset=utf-8'
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'Tablas_Normativas_Metodo_REBA.doc';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showActionToast('¡Descarga iniciada! Catálogo normativo REBA para Word.');
         }
 
         // =========================================================================
