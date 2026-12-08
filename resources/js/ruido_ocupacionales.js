@@ -8,7 +8,9 @@
 const cfg = window.METRIC_RUIDO_OCUPACIONAL_CONFIG || {};
 const MODULE_ID = cfg.moduleId || window.MODULE_ID;
 const CSRF_TOKEN = cfg.csrfToken || window.CSRF_TOKEN || document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-const ALL_MEASUREMENTS_DATA = cfg.measurements || window.ALL_MEASUREMENTS_DATA || [];
+const rawInitialMeasurements = cfg.measurements || window.ALL_MEASUREMENTS_DATA || [];
+const ALL_MEASUREMENTS_DATA = Array.isArray(rawInitialMeasurements) ? rawInitialMeasurements : Object.values(rawInitialMeasurements);
+window.ALL_MEASUREMENTS_DATA = ALL_MEASUREMENTS_DATA;
 const TECHNICAL_HEADER_DATA = cfg.technicalHeader || window.TECHNICAL_HEADER_DATA || {};
 const PHOTO_REPORT_INITIAL_SETTINGS = cfg.photoReportSettings || window.PHOTO_REPORT_INITIAL_SETTINGS || {};
 const REGISTERED_BY_HEADER = cfg.registeredByHeader || window.REGISTERED_BY_HEADER || '';
@@ -1215,7 +1217,100 @@ window.closeExportModal = function () {
 
 /* ==========================================================================
    EXPORTACIÓN TÉCNICA OFICIAL EN EXCEL CON EXCELJS (RUIDO OCUPACIONAL NTS-002/17)
+   Genera Planilla Técnica Oficial con hojas INFORME, DATOS y CÁLCULOS
    ========================================================================== */
+
+/**
+ * Resuelve y extrae todas las mediciones registradas con tolerancia máxima a fallos:
+ * 1. window.ALL_MEASUREMENTS_DATA (Array u Object)
+ * 2. window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements (Array u Object)
+ * 3. getSafeMeasurementsArray()
+ * 4. Extracción directa y parsing del DOM (#ruidoTableBody tr.ruido-data-row)
+ */
+function getResolvedMeasurements() {
+    let list = [];
+
+    // 1. window.ALL_MEASUREMENTS_DATA
+    if (window.ALL_MEASUREMENTS_DATA) {
+        if (Array.isArray(window.ALL_MEASUREMENTS_DATA) && window.ALL_MEASUREMENTS_DATA.length > 0) {
+            list = window.ALL_MEASUREMENTS_DATA;
+        } else if (typeof window.ALL_MEASUREMENTS_DATA === 'object') {
+            const vals = Object.values(window.ALL_MEASUREMENTS_DATA);
+            if (vals.length > 0) list = vals;
+        }
+    }
+
+    // 2. window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements
+    if (list.length === 0 && window.METRIC_RUIDO_OCUPACIONAL_CONFIG && window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements) {
+        const cfgData = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements;
+        if (Array.isArray(cfgData) && cfgData.length > 0) {
+            list = cfgData;
+        } else if (typeof cfgData === 'object') {
+            const vals = Object.values(cfgData);
+            if (vals.length > 0) list = vals;
+        }
+    }
+
+    // 3. Fallback a getSafeMeasurementsArray()
+    if (list.length === 0 && typeof getSafeMeasurementsArray === 'function') {
+        const safe = getSafeMeasurementsArray();
+        if (safe && safe.length > 0) list = safe;
+    }
+
+    // 4. Fallback directo al DOM (#ruidoTableBody tr.ruido-data-row)
+    if (list.length === 0) {
+        const rows = document.querySelectorAll('#ruidoTableBody tr.ruido-data-row');
+        if (rows && rows.length > 0) {
+            rows.forEach((tr, idx) => {
+                const tds = tr.querySelectorAll('td');
+                if (tds.length >= 8) {
+                    const numText = tds[0]?.innerText.trim() || `RO-${String(idx + 1).padStart(2, '0')}`;
+                    const dateTimeText = tds[1]?.innerText.trim() || '';
+                    const dtParts = dateTimeText.split('\n').map(s => s.trim()).filter(Boolean);
+                    const dateText = dtParts[0] || '';
+                    const timeText = dtParts[1] || '';
+                    const areaWorkstation = tds[2]?.innerText.trim() || '';
+                    const awParts = areaWorkstation.split('\n').map(s => s.trim()).filter(Boolean);
+                    const areaText = awParts[0] || 'Área General';
+                    const workstationText = awParts[1] || areaText;
+                    const puntoText = tds[3]?.innerText.trim() || workstationText;
+                    const tipoRuidoText = tds[4]?.innerText.trim() || 'Continuo';
+                    const paramsText = tds[5]?.innerText.trim() || '';
+                    const tpeMatch = paramsText.match(/([\d\.]+)\s*h/i);
+                    const tpeVal = tpeMatch ? parseFloat(tpeMatch[1]) : 8.0;
+                    const pondMatch = paramsText.match(/([AC])\/([LR])/i);
+                    const pondVal = pondMatch ? pondMatch[1] : 'A';
+                    const respVal = pondMatch && pondMatch[2] === 'R' ? 'Rápido' : 'Lento';
+                    const leqText = tds[6]?.innerText.trim() || '';
+                    const leqVal = parseFloat(leqText) || null;
+                    const staffText = tds[8]?.innerText.trim() || '';
+
+                    list.push({
+                        id: idx + 1,
+                        num: numText,
+                        date: dateText,
+                        date_formatted: dateText,
+                        time: timeText,
+                        area: areaText,
+                        punto_medicion: puntoText,
+                        workstation: workstationText,
+                        tipo_ruido: tipoRuidoText,
+                        tiempo_expos_h: tpeVal,
+                        ponderacion: pondVal,
+                        respuesta: respVal,
+                        leq_t_db: leqVal,
+                        mediciones_db: leqVal ? [leqVal] : [],
+                        registered_by: staffText,
+                        observations: ''
+                    });
+                }
+            });
+        }
+    }
+
+    return list;
+}
+
 async function downloadRuidoOcupacionalExcel() {
     if (typeof ExcelJS === 'undefined') {
         if (typeof Swal !== 'undefined') {
@@ -1234,204 +1329,445 @@ async function downloadRuidoOcupacionalExcel() {
     }
 
     try {
+        const measurements = getResolvedMeasurements();
+        if (!measurements || measurements.length === 0) {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Sin registros para exportar',
+                    text: 'No se encontraron puntos de medición registrados en el módulo actual.',
+                    icon: 'warning',
+                    confirmButtonText: 'Aceptar',
+                    buttonsStyling: false,
+                    customClass: { popup: 'metric-swal-popup', confirmButton: 'metric-swal-btn-confirm' }
+                });
+            } else {
+                alert('No se encontraron puntos de medición para exportar.');
+            }
+            return;
+        }
+
         const workbook = new ExcelJS.Workbook();
-        workbook.creator = 'Metric v2 — Pachabol';
+        workbook.creator = 'METRIC v2 — Pachabol';
         workbook.created = new Date();
 
-        const sheet = workbook.addWorksheet('Ruido Ocupacional NTS-002', {
+        // Metadatos Técnicos
+        const tech = window.TECHNICAL_HEADER_DATA || 
+            (window.METRIC_RUIDO_OCUPACIONAL_CONFIG ? window.METRIC_RUIDO_OCUPACIONAL_CONFIG.technicalHeader : {}) || {};
+        
+        const instName = tech.installationName || document.getElementById('inline_installation_name')?.value || 'Instalación no especificada';
+        const stDate = tech.startDateFormatted || document.getElementById('inline_start_date')?.value || '—';
+        const enDate = tech.endDateFormatted || document.getElementById('inline_end_date')?.value || '—';
+        const eqName = tech.equipmentName || document.getElementById('inline_equipment_name')?.value || 'Sonómetro Integrador Clase 1';
+        const eqBrand = tech.equipmentBrand || document.getElementById('inline_equipment_brand')?.value || 'SVANTEK';
+        const eqModel = tech.equipmentModel || document.getElementById('inline_equipment_model')?.value || 'SV 971A';
+        const eqSerial = tech.equipmentSerial || document.getElementById('inline_equipment_serial')?.value || '924810';
+        const monType = tech.monitoringType || document.getElementById('inline_monitoring_type')?.value || 'Seguimiento Perimetral';
+        const techStaff = tech.registeredByHeader || window.REGISTERED_BY_HEADER || 
+            (window.METRIC_RUIDO_OCUPACIONAL_CONFIG ? window.METRIC_RUIDO_OCUPACIONAL_CONFIG.registeredByHeader : '') || 'Técnico de Campo';
+
+        const borderThin = {
+            top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+        };
+
+        // =========================================================================
+        // HOJA 1: INFORME (Evaluación de Conformidad Ocupacional NTS-002/17)
+        // =========================================================================
+        const wsInforme = workbook.addWorksheet('INFORME', {
             views: [{ showGridLines: true }],
             pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
         });
 
-        const darkHeaderFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-        const lightBlueFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
-        const grayHeaderFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-
-        // Fila 1: Título Oficial
-        sheet.mergeCells('A1:P1');
-        const titleCell = sheet.getCell('A1');
-        titleCell.value = 'PLANILLA TÉCNICA OFICIAL — MONITOREO DE RUIDO OCUPACIONAL (NORMATIVA NTS-002/17 • R.M. 343/18)';
-        titleCell.font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
-        titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-        titleCell.fill = darkHeaderFill;
-        sheet.getRow(1).height = 32;
-
-        // Fila 2: Metadatos Técnicos
-        const tech = window.TECHNICAL_HEADER_DATA || (window.METRIC_RUIDO_OCUPACIONAL_CONFIG ? window.METRIC_RUIDO_OCUPACIONAL_CONFIG.technicalHeader : {}) || {};
-
-        sheet.mergeCells('A2:D2');
-        sheet.getCell('A2').value = `INSTALACIÓN: ${tech.installationName || 'No especificada'}`;
-        sheet.getCell('A2').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
-        sheet.getCell('A2').fill = grayHeaderFill;
-        sheet.getCell('A2').alignment = { vertical: 'middle', indent: 1 };
-
-        sheet.mergeCells('E2:H2');
-        sheet.getCell('E2').value = `PERÍODO: ${tech.startDateFormatted || '-'} al ${tech.endDateFormatted || '-'}`;
-        sheet.getCell('E2').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
-        sheet.getCell('E2').fill = grayHeaderFill;
-        sheet.getCell('E2').alignment = { vertical: 'middle', indent: 1 };
-
-        sheet.mergeCells('I2:L2');
-        const eqText = (tech.equipmentName || 'Sonómetro') +
-            (tech.equipmentModel ? ` (${tech.equipmentModel})` : '') +
-            (tech.equipmentSerial ? ` - S/N: ${tech.equipmentSerial}` : '');
-        sheet.getCell('I2').value = `EQUIPO: ${eqText}`;
-        sheet.getCell('I2').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
-        sheet.getCell('I2').fill = grayHeaderFill;
-        sheet.getCell('I2').alignment = { vertical: 'middle', indent: 1 };
-
-        sheet.mergeCells('M2:P2');
-        const techStaff = tech.registeredByHeader || window.REGISTERED_BY_HEADER ||
-            (window.METRIC_RUIDO_OCUPACIONAL_CONFIG ? window.METRIC_RUIDO_OCUPACIONAL_CONFIG.registeredByHeader : '') || 'Técnico de Campo';
-        sheet.getCell('M2').value = `TÉCNICO: ${techStaff}`;
-        sheet.getCell('M2').font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
-        sheet.getCell('M2').fill = grayHeaderFill;
-        sheet.getCell('M2').alignment = { vertical: 'middle', indent: 1 };
-        sheet.getRow(2).height = 24;
-
-        // Fila 3: Espaciador
-        sheet.getRow(3).height = 8;
-
-        // Fila 4: Encabezados de Columnas
-        const headers = [
-            'N°', 'FECHA', 'HORA', 'ÁREA / SECTOR', 'PUESTO / PUNTO',
-            'ACTIVIDAD', 'TIPO RUIDO', 'TPE (h)', 'POND.', 'RESP.', 'LEQ (dBA)',
-            'TMPE (h)', 'DOSIS (%)', 'EVALUACIÓN NTS-002/17', 'REGISTRADO POR', 'OBSERVACIONES'
+        wsInforme.columns = [
+            { width: 7 },   // A: N°
+            { width: 26 },  // B: Área de Trabajo
+            { width: 26 },  // C: Punto de medición
+            { width: 16 },  // D: Tipo de ruido
+            { width: 16 },  // E: TPE (Hrs)
+            { width: 14 },  // F: Ponderación
+            { width: 14 },  // G: Respuesta
+            { width: 17 },  // H: NPS Max (dBA)
+            { width: 17 },  // I: LAeq,T (dBA)
+            { width: 18 },  // J: TMPE (horas)
+            { width: 18 },  // K: Dosis de ruido
+            { width: 22 },  // L: ¿TPE supera TMPE?
+            { width: 22 },  // M: ¿Requiere Dosimetría?
+            { width: 32 }   // N: Observaciones
         ];
 
-        const headerRow = sheet.addRow(headers);
-        headerRow.height = 26;
-        headerRow.eachCell((cell) => {
-            cell.fill = lightBlueFill;
-            cell.font = { name: 'Arial', bold: true, color: { argb: 'FF0F172A' }, size: 9.5 };
-            cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-            cell.border = {
-                top: { style: 'thin', color: { argb: 'FF94A3B8' } },
-                bottom: { style: 'medium', color: { argb: 'FF0284C7' } },
-                left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-                right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
-            };
-        });
+        // Fila 1: Título Oficial Corporativo
+        wsInforme.mergeCells('A1:N1');
+        const title1 = wsInforme.getCell('A1');
+        title1.value = 'MEDICIÓN Y EVALUACIÓN PARA PERIODOS O ESTUDIOS MENORES O IGUALES A 8 HORAS O UN TURNO DE TRABAJO (NORMATIVA NTS-002/17)';
+        title1.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+        title1.alignment = { horizontal: 'center', vertical: 'middle' };
+        title1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        wsInforme.getRow(1).height = 30;
 
-        // Obtener mediciones
-        let measurements = window.ALL_MEASUREMENTS_DATA;
-        if (!measurements || !Array.isArray(measurements) || measurements.length === 0) {
-            if (window.METRIC_RUIDO_OCUPACIONAL_CONFIG && Array.isArray(window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements)) {
-                measurements = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements;
-            } else if (typeof ALL_MEASUREMENTS_DATA !== 'undefined' && Array.isArray(ALL_MEASUREMENTS_DATA)) {
-                measurements = ALL_MEASUREMENTS_DATA;
-            } else {
-                measurements = [];
+        // Fila 2: Espaciador
+        wsInforme.mergeCells('A2:N2');
+        wsInforme.getRow(2).height = 6;
+
+        // Cuadro de Encabezado Técnico Oficial (Filas 3 a 6)
+        function formatInformeHeaderCard(r, lCol1, lCol2, vCol1, vCol2, lbl1, val1, rCol1, rCol2, rvCol1, rvCol2, lbl2, val2) {
+            wsInforme.mergeCells(`${lCol1}${r}:${lCol2}${r}`);
+            wsInforme.mergeCells(`${vCol1}${r}:${vCol2}${r}`);
+            wsInforme.mergeCells(`${rCol1}${r}:${rCol2}${r}`);
+            wsInforme.mergeCells(`${rvCol1}${r}:${rvCol2}${r}`);
+
+            const cL1 = wsInforme.getCell(`${lCol1}${r}`);
+            cL1.value = lbl1;
+            cL1.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF1E293B' } };
+            cL1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+            cL1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+
+            const cV1 = wsInforme.getCell(`${vCol1}${r}`);
+            cV1.value = val1 || '—';
+            cV1.font = { name: 'Calibri', size: 9, bold: false };
+            cV1.alignment = { vertical: 'middle', horizontal: 'center' };
+
+            const cL2 = wsInforme.getCell(`${rCol1}${r}`);
+            cL2.value = lbl2;
+            cL2.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF1E293B' } };
+            cL2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+            cL2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+
+            const cV2 = wsInforme.getCell(`${rvCol1}${r}`);
+            cV2.value = val2 || '—';
+            cV2.font = { name: 'Calibri', size: 9, bold: false };
+            cV2.alignment = { vertical: 'middle', horizontal: 'center' };
+
+            wsInforme.getRow(r).height = 20;
+
+            for (let c = 1; c <= 14; c++) {
+                wsInforme.getCell(r, c).border = borderThin;
             }
         }
 
+        formatInformeHeaderCard(3, 'A', 'E', 'F', 'H', 'EMPRESA / PROYECTO:', instName, 'I', 'K', 'L', 'N', 'EQUIPO:', eqName);
+        formatInformeHeaderCard(4, 'A', 'E', 'F', 'H', 'FECHA DE INICIO DEL MONITOREO:', stDate, 'I', 'K', 'L', 'N', 'MARCA:', eqBrand);
+        formatInformeHeaderCard(5, 'A', 'E', 'F', 'H', 'FECHA DE FINALIZACIÓN DEL MONITOREO:', enDate, 'I', 'K', 'L', 'N', 'MODELO:', eqModel);
+        const monTypeFormatted = monType && monType.toUpperCase().includes('SEGUIMIENTO') 
+            ? 'RUTINARIO:     SEGUIMIENTO: X' 
+            : `RUTINARIO: X   SEGUIMIENTO:   `;
+        formatInformeHeaderCard(6, 'A', 'E', 'F', 'H', 'TIPO DE MONITOREO:', monTypeFormatted, 'I', 'K', 'L', 'N', 'SERIE:', eqSerial);
+
+        // Fila 7: Subtítulo
+        wsInforme.mergeCells('A7:N7');
+        const sub7 = wsInforme.getCell('A7');
+        sub7.value = 'EVALUACIÓN DE RIESGOS Y CUMPLIMIENTO OCUPACIONAL (NTS-002/17 • R.M. 343/18)';
+        sub7.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+        sub7.alignment = { vertical: 'middle', horizontal: 'center' };
+        sub7.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        wsInforme.getRow(7).height = 22;
+        for (let c = 1; c <= 14; c++) wsInforme.getCell(7, c).border = borderThin;
+
+        // Filas 8 y 9: Encabezados de Tabla con Merges Oficiales
+        const headerBg = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+        const headerFont = { name: 'Calibri', size: 8.5, bold: true, color: { argb: 'FF0F172A' } };
+
+        const headerDefs = [
+            { range: 'A8:A9', val: 'Nº de mediciones' },
+            { range: 'B8:B9', val: 'Área de Trabajo' },
+            { range: 'C8:C9', val: 'Punto de medición' },
+            { range: 'D8:D9', val: 'Tipo de ruido' },
+            { range: 'E8:E9', val: 'Tiempo promedio de Exposición del personal en la jornada (TPE) (Hrs)' },
+            { range: 'F8:G8', val: 'Datos del equipo' },
+            { range: 'H8:H9', val: 'Nivel de presión sonora (NPS) (max.) (dB (A))' },
+            { range: 'I8:I9', val: 'Nivel de presión sonora continuo equivalente Laeq, T (dB (A))' },
+            { range: 'J8:J9', val: 'Tiempo máximo permisible de exposición (TMPE) para Laeq,T (Hrs.)' },
+            { range: 'K8:K9', val: 'Dosis de ruido para estudios menores a 8 horas' },
+            { range: 'L8:L9', val: '¿El tiempo promedio de exposición (TPE) supera el tiempo máximo permisible de exposición?' },
+            { range: 'M8:M9', val: '¿Se requiere ejecutar Estudio de Dosimetría?' },
+            { range: 'N8:N9', val: 'Observaciones y aclaraciones' }
+        ];
+
+        headerDefs.forEach(hd => {
+            wsInforme.mergeCells(hd.range);
+            const cell = wsInforme.getCell(hd.range.split(':')[0]);
+            cell.value = hd.val;
+        });
+
+        wsInforme.getCell('F9').value = 'Ponderación';
+        wsInforme.getCell('G9').value = 'Respuesta';
+
+        wsInforme.getRow(8).height = 26;
+        wsInforme.getRow(9).height = 20;
+
+        for (let r = 8; r <= 9; r++) {
+            for (let c = 1; c <= 14; c++) {
+                const cell = wsInforme.getCell(r, c);
+                cell.fill = headerBg;
+                cell.font = headerFont;
+                cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+                cell.border = borderThin;
+            }
+        }
+
+        // Filas de Datos (A partir de Fila 10)
+        let currentInformeRow = 10;
         measurements.forEach((m, idx) => {
-            const num = m.num || m.point_number || (idx + 1);
-            const date = m.date || m.date_formatted || m.raw_date || '—';
-            const time = m.time || m.raw_time || '—';
-            const area = m.area || '—';
-            const puesto = m.punto_medicion || m.workstation || '—';
-            const actividad = m.actividad || '—';
-            const tipoRuido = m.tipo_ruido || 'Continuo';
+            const row = wsInforme.getRow(currentInformeRow);
+            row.height = 22;
+
             const tpe = (m.tiempo_expos_h !== null && m.tiempo_expos_h !== undefined && m.tiempo_expos_h !== '')
-                ? Number(m.tiempo_expos_h)
-                : 8.0;
+                ? Number(m.tiempo_expos_h) : 8.0;
             const pond = m.ponderacion || 'A';
-            const resp = m.respuesta || 'Lenta';
+            const resp = m.respuesta || 'Lento';
+            
+            // Mediciones válidas y Leq
+            const med = Array.isArray(m.mediciones_db) ? m.mediciones_db : [];
+            const valid = med.map(v => parseFloat(v)).filter(v => !isNaN(v) && v > 0);
+            const n = valid.length;
+            let sumaE = 0, npsMax = 0;
+            valid.forEach(v => { sumaE += Math.pow(10, v / 10.0); if (v > npsMax) npsMax = v; });
+            const leqCalc = n > 0 ? (10 * Math.log10(sumaE / n)) : null;
             const leq = (m.leq_t_db !== null && m.leq_t_db !== undefined && m.leq_t_db !== '')
-                ? Number(m.leq_t_db)
-                : null;
-            const tmpe = (m.tmpe !== null && m.tmpe !== undefined && m.tmpe !== '')
-                ? Number(m.tmpe)
-                : (leq !== null ? (8 / Math.pow(2, (leq - 85) / 3)) : null);
-            const dosis = (m.dosis !== null && m.dosis !== undefined && m.dosis !== '')
-                ? (Number(m.dosis) * 100)
-                : (tmpe !== null && tmpe > 0 ? ((tpe / tmpe) * 100) : null);
-            const cumple = (leq !== null && leq <= 85.0);
-            const evalText = leq !== null ? (cumple ? 'CUMPLE LMP' : 'SUPERA LMP') : '—';
-            const staff = m.registered_by || '—';
-            const obs = m.observations || '—';
+                ? Number(m.leq_t_db) : leqCalc;
 
-            const row = sheet.addRow([
-                num, date, time, area, puesto,
-                actividad, tipoRuido, tpe.toFixed(2), pond, resp,
-                leq !== null ? Number(leq.toFixed(1)) : '—',
-                tmpe !== null ? Number(tmpe.toFixed(2)) : '—',
-                dosis !== null ? `${dosis.toFixed(1)}%` : '—',
-                evalText, staff, obs
-            ]);
+            const tmpe = (leq !== null && leq > 0) ? (8.0 / Math.pow(2.0, (leq - 85.0) / 3.0)) : null;
+            const dosis = (tmpe !== null && tmpe > 0) ? (tpe / tmpe) : null;
+            const supera = (dosis !== null && dosis > 1.0);
+            const reqDosi = (supera || (leq !== null && leq > 85.0));
 
-            row.height = 20;
-            row.alignment = { vertical: 'middle' };
-            row.font = { name: 'Arial', size: 9 };
+            wsInforme.getCell(`A${currentInformeRow}`).value = m.num || m.point_number || (idx + 1);
+            wsInforme.getCell(`B${currentInformeRow}`).value = m.area || '—';
+            wsInforme.getCell(`C${currentInformeRow}`).value = m.punto_medicion || m.workstation || '—';
+            wsInforme.getCell(`D${currentInformeRow}`).value = m.tipo_ruido || 'Continuo';
+            wsInforme.getCell(`E${currentInformeRow}`).value = tpe;
+            wsInforme.getCell(`F${currentInformeRow}`).value = pond;
+            wsInforme.getCell(`G${currentInformeRow}`).value = resp;
+            wsInforme.getCell(`H${currentInformeRow}`).value = npsMax > 0 ? Number(npsMax.toFixed(1)) : (m.nps_max ? Number(m.nps_max) : '—');
+            wsInforme.getCell(`I${currentInformeRow}`).value = leq !== null ? Number(leq.toFixed(1)) : '—';
+            wsInforme.getCell(`J${currentInformeRow}`).value = tmpe !== null ? Number(tmpe.toFixed(2)) : '—';
+            wsInforme.getCell(`K${currentInformeRow}`).value = dosis !== null ? Number(dosis.toFixed(4)) : '—';
+            wsInforme.getCell(`L${currentInformeRow}`).value = supera ? 'Si' : 'No';
+            wsInforme.getCell(`M${currentInformeRow}`).value = reqDosi ? 'Si' : 'No';
+            wsInforme.getCell(`N${currentInformeRow}`).value = m.observations || 'Sin observaciones';
 
-            // Alineaciones
-            row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(7).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(8).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(9).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(10).alignment = { horizontal: 'center', vertical: 'middle' };
-            row.getCell(11).alignment = { horizontal: 'right', vertical: 'middle' };
-            row.getCell(12).alignment = { horizontal: 'right', vertical: 'middle' };
-            row.getCell(13).alignment = { horizontal: 'right', vertical: 'middle' };
-            row.getCell(14).alignment = { horizontal: 'center', vertical: 'middle' };
-
-            // Colorear celda de evaluación
-            const evalCell = row.getCell(14);
-            if (leq !== null) {
-                if (cumple) {
-                    evalCell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF065F46' } };
-                    evalCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+            // Formato de celdas
+            for (let c = 1; c <= 14; c++) {
+                const cell = wsInforme.getCell(currentInformeRow, c);
+                cell.font = { name: 'Calibri', size: 9 };
+                cell.border = borderThin;
+                if (c === 1 || c === 4 || c === 5 || c === 6 || c === 7 || c === 12 || c === 13) {
+                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+                } else if (c >= 8 && c <= 11) {
+                    cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                    if (c === 11) cell.numFmt = '0.0000';
+                    else if (c === 10) cell.numFmt = '0.00';
+                    else cell.numFmt = '0.0';
                 } else {
-                    evalCell.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FF991B1B' } };
-                    evalCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
                 }
             }
 
-            row.eachCell((cell) => {
-                cell.border = {
-                    top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-                    bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-                    left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-                    right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
-                };
-            });
+            // Colorear advertencia en L y M
+            const cellL = wsInforme.getCell(`L${currentInformeRow}`);
+            const cellM = wsInforme.getCell(`M${currentInformeRow}`);
+            if (supera) {
+                cellL.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                cellL.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF991B1B' } };
+            } else {
+                cellL.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+                cellL.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF065F46' } };
+            }
+            if (reqDosi) {
+                cellM.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+                cellM.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF991B1B' } };
+            } else {
+                cellM.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+                cellM.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF065F46' } };
+            }
+
+            currentInformeRow++;
         });
 
-        // Configurar anchos óptimos de columnas
-        const colWidths = [
-            7,   // A: N°
-            13,  // B: FECHA
-            10,  // C: HORA
-            24,  // D: ÁREA / SECTOR
-            24,  // E: PUESTO / PUNTO
-            20,  // F: ACTIVIDAD
-            15,  // G: TIPO RUIDO
-            11,  // H: TPE (h)
-            9,   // I: POND.
-            11,  // J: RESP.
-            13,  // K: LEQ (dBA)
-            13,  // L: TMPE (h)
-            13,  // M: DOSIS (%)
-            22,  // N: EVALUACIÓN NTS-002/17
-            24,  // O: REGISTRADO POR
-            32   // P: OBSERVACIONES
+        // =========================================================================
+        // HOJA 2: DATOS (Matriz de Mediciones Sonometría NPS 1..30)
+        // =========================================================================
+        const wsDatos = workbook.addWorksheet('DATOS', {
+            views: [{ showGridLines: true }],
+            pageSetup: { orientation: 'landscape', paperSize: 9 }
+        });
+
+        const datosHeaders = ['NRO', 'ÁREA DE TRABAJO', 'PUNTO DE MEDICION', 'TIPO DE RUIDO', 'TPE (Hr)', 'PONDERACION', 'RESPUESTA'];
+        for (let p = 1; p <= 30; p++) {
+            datosHeaders.push(`NPS${p}`);
+        }
+        datosHeaders.push('OBSERVACIONES');
+
+        const rDatosHead = wsDatos.getRow(1);
+        rDatosHead.values = datosHeaders;
+        rDatosHead.height = 24;
+        wsDatos.columns = [
+            { width: 7 },   // A: NRO
+            { width: 24 },  // B: ÁREA DE TRABAJO
+            { width: 24 },  // C: PUNTO DE MEDICION
+            { width: 15 },  // D: TIPO DE RUIDO
+            { width: 12 },  // E: TPE
+            { width: 14 },  // F: PONDERACION
+            { width: 14 }   // G: RESPUESTA
         ];
+        for (let p = 1; p <= 30; p++) {
+            wsDatos.getColumn(7 + p).width = 9;
+        }
+        wsDatos.getColumn(38).width = 28;
 
-        colWidths.forEach((width, i) => {
-            sheet.getColumn(i + 1).width = width;
+        rDatosHead.eachCell((cell) => {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+            cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center' };
+            cell.border = borderThin;
         });
 
-        // Generar archivo y descargar
+        let currentDatosRow = 2;
+        measurements.forEach((m, idx) => {
+            const row = wsDatos.getRow(currentDatosRow);
+            row.height = 20;
+
+            const rowVals = [
+                m.num || m.point_number || (idx + 1),
+                m.area || '',
+                m.punto_medicion || m.workstation || '',
+                m.tipo_ruido || 'Continuo',
+                m.tiempo_expos_h !== null ? Number(m.tiempo_expos_h) : 8.0,
+                m.ponderacion || 'A',
+                m.respuesta || 'Lento'
+            ];
+
+            const med = Array.isArray(m.mediciones_db) ? m.mediciones_db : [];
+            for (let p = 0; p < 30; p++) {
+                const val = med[p];
+                rowVals.push((val !== undefined && val !== null && val !== '') ? Number(val) : '');
+            }
+            rowVals.push(m.observations || '');
+
+            row.values = rowVals;
+            row.eachCell((cell, colNumber) => {
+                cell.font = { name: 'Calibri', size: 9 };
+                cell.border = borderThin;
+                if (colNumber === 1 || (colNumber >= 4 && colNumber <= 7)) {
+                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+                } else if (colNumber >= 8 && colNumber <= 37) {
+                    cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                    cell.numFmt = '0.0';
+                } else {
+                    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+                }
+            });
+
+            currentDatosRow++;
+        });
+
+        // =========================================================================
+        // HOJA 3: CALCULOS (Matriz Logarítmica 10^(NPS/10), Leq, TMPE, Dosis)
+        // =========================================================================
+        const wsCalculos = workbook.addWorksheet('CALCULOS', {
+            views: [{ showGridLines: true }],
+            pageSetup: { orientation: 'landscape', paperSize: 9 }
+        });
+
+        const calcHeaders = ['NRO.'];
+        for (let p = 1; p <= 30; p++) {
+            calcHeaders.push(`10^(NPS${p}/10)`);
+        }
+        calcHeaders.push('∑ 10^(NPSi/10)');
+        calcHeaders.push('MAX (dBA)');
+        calcHeaders.push('LAeq,T (dBA)');
+        calcHeaders.push('TMPE (horas)');
+        calcHeaders.push('DOSIS');
+
+        const rCalcHead = wsCalculos.getRow(1);
+        rCalcHead.values = calcHeaders;
+        rCalcHead.height = 24;
+
+        wsCalculos.getColumn(1).width = 7;
+        for (let p = 1; p <= 30; p++) {
+            wsCalculos.getColumn(1 + p).width = 13;
+        }
+        wsCalculos.getColumn(32).width = 15; // Suma
+        wsCalculos.getColumn(33).width = 12; // Max
+        wsCalculos.getColumn(34).width = 14; // LAeq,T
+        wsCalculos.getColumn(35).width = 14; // TMPE
+        wsCalculos.getColumn(36).width = 14; // Dosis
+
+        rCalcHead.eachCell((cell) => {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0284C7' } };
+            cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center' };
+            cell.border = borderThin;
+        });
+
+        let currentCalcRow = 2;
+        measurements.forEach((m, idx) => {
+            const row = wsCalculos.getRow(currentCalcRow);
+            row.height = 20;
+
+            const rowVals = [m.num || m.point_number || (idx + 1)];
+            const med = Array.isArray(m.mediciones_db) ? m.mediciones_db : [];
+            const valid = med.map(v => parseFloat(v)).filter(v => !isNaN(v) && v > 0);
+            const n = valid.length;
+            let sumaE = 0, npsMax = 0;
+
+            for (let p = 0; p < 30; p++) {
+                const val = med[p];
+                if (val !== undefined && val !== null && val !== '' && !isNaN(val) && Number(val) > 0) {
+                    const numVal = Number(val);
+                    if (numVal > npsMax) npsMax = numVal;
+                    const energy = Math.pow(10.0, numVal / 10.0);
+                    sumaE += energy;
+                    rowVals.push(energy);
+                } else {
+                    rowVals.push('');
+                }
+            }
+
+            const leqCalc = n > 0 ? (10 * Math.log10(sumaE / n)) : null;
+            const leq = (m.leq_t_db !== null && m.leq_t_db !== undefined && m.leq_t_db !== '')
+                ? Number(m.leq_t_db) : leqCalc;
+            const tpe = (m.tiempo_expos_h !== null && m.tiempo_expos_h !== undefined && m.tiempo_expos_h !== '')
+                ? Number(m.tiempo_expos_h) : 8.0;
+            const tmpe = (leq !== null && leq > 0) ? (8.0 / Math.pow(2.0, (leq - 85.0) / 3.0)) : null;
+            const dosis = (tmpe !== null && tmpe > 0) ? (tpe / tmpe) : null;
+
+            rowVals.push(sumaE > 0 ? sumaE : '');
+            rowVals.push(npsMax > 0 ? Number(npsMax.toFixed(1)) : '');
+            rowVals.push(leq !== null ? Number(leq.toFixed(2)) : '');
+            rowVals.push(tmpe !== null ? Number(tmpe.toFixed(2)) : '');
+            rowVals.push(dosis !== null ? Number(dosis.toFixed(4)) : '');
+
+            row.values = rowVals;
+            row.eachCell((cell, colNumber) => {
+                cell.font = { name: 'Calibri', size: 9 };
+                cell.border = borderThin;
+                if (colNumber === 1) {
+                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+                } else {
+                    cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                    if (colNumber >= 2 && colNumber <= 32) {
+                        cell.numFmt = '0.00E+00';
+                    } else if (colNumber === 36) {
+                        cell.numFmt = '0.0000';
+                    } else {
+                        cell.numFmt = '0.00';
+                    }
+                }
+            });
+
+            currentCalcRow++;
+        });
+
+        // Generar archivo y descargar en el navegador
         const buffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        const instClean = (tech.installationName || 'Monitoreo').trim().replace(/[^a-zA-Z0-9_\-]/g, '_').substring(0, 25);
-        a.download = `Planilla_Ruido_Ocupacional_${instClean}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        const instClean = (instName || 'Monitoreo').trim().replace(/[^a-zA-Z0-9_\-]/g, '_').substring(0, 25);
+        a.download = `Planilla_Oficial_Ruido_Ocupacional_${instClean}_${new Date().toISOString().slice(0, 10)}.xlsx`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1442,9 +1778,9 @@ async function downloadRuidoOcupacionalExcel() {
         if (typeof Swal !== 'undefined') {
             Swal.fire({
                 title: '¡Descarga Exitosa!',
-                text: 'La planilla técnica oficial en Excel se ha generado correctamente.',
+                text: 'La planilla técnica oficial en Excel se ha generado correctamente con las hojas INFORME, DATOS y CÁLCULOS.',
                 icon: 'success',
-                timer: 3000,
+                timer: 3500,
                 timerProgressBar: true,
                 confirmButtonText: 'Aceptar',
                 buttonsStyling: false,
@@ -1467,9 +1803,11 @@ async function downloadRuidoOcupacionalExcel() {
         }
     }
 }
+
 window.downloadRuidoOcupacionalExcel = downloadRuidoOcupacionalExcel;
 window.downloadExcelPlanilla = downloadRuidoOcupacionalExcel;
 window.exportRuidoOcupacionalExcel = downloadRuidoOcupacionalExcel;
+window.executeRuidoOcupacionalExcelExport = downloadRuidoOcupacionalExcel;
 
 window.openruidoOcupacionalTablesModal = function () {
     const m = document.getElementById('ruidoOcupacionalTablesModal');

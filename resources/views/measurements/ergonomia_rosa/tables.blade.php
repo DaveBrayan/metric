@@ -1784,7 +1784,7 @@
                             <span class="step-pane-badge" style="margin-bottom: 0;">Formato Oficial — Evaluación Detallada</span>
                         </div>
 
-                        <div style="display: flex; align-items: center; gap: 8px;">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                             <button type="button" class="btn-clear-sheet-ai" id="btnClearStep3Ai" onclick="clearRosaAiContent()"
                                 title="Limpiar el contenido de los Puntos 4, 5 y 6"
                                 style="display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; background: #ffffff; color: #64748b; border: 1px solid #cbd5e1; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.05); transition: all 0.2s ease;"
@@ -1812,14 +1812,8 @@
                                 <span id="btnGenerateStep3AiText">Generar con IA</span>
                             </button>
 
-                            @php
-                                $hasRosaAiContent = !empty(trim($promptsData['analisis_tecnico'] ?? '')) || 
-                                                     !empty(trim($promptsData['observaciones'] ?? '')) || 
-                                                     !empty(trim($promptsData['recomendaciones'] ?? ''));
-                            @endphp
                             <button type="button" class="btn-download-sheet" id="btnDownloadStep3Word" onclick="downloadEvaluacionDetalladaDoc()"
-                                title="Descargar registro de evaluación detallada compatible con Microsoft Word (.doc) en formato vertical y Arial 9pt"
-                                @if(!$hasRosaAiContent) disabled style="opacity: 0.5; cursor: not-allowed;" @endif>
+                                title="Descargar registro de evaluación detallada compatible con Microsoft Word (.doc) en formato vertical Carta y Arial 9pt">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -3662,12 +3656,17 @@
         // GENERADOR HTML COMPATIBLE MICROSOFT WORD — PASO 3 (EVALUACIÓN DETALLADA)
         // =========================================================================
         function generateEvaluacionDetalladaWordHtml() {
-            const puesto = @json($selectedMeasurement ? $selectedMeasurement->puesto_trabajo : ($anexo2Data['puesto_trabajo'] ?? 'Gerente general'));
-            const area = @json($selectedMeasurement ? ($selectedMeasurement->area_sector ?: 'Administración') : ($anexo2Data['area_sector'] ?? 'Administración'));
-            const trabajador = @json($selectedMeasurement ? (is_array($selectedMeasurement->nombres_trabajadores) ? implode(', ', array_filter($selectedMeasurement->nombres_trabajadores)) : ($selectedMeasurement->nombres_trabajadores ?: ($anexo2Data['nombre_trabajador'] ?? 'Carlos Rene Ichuta Ichuta'))) : ($anexo2Data['nombre_trabajador'] ?? 'Carlos Rene Ichuta Ichuta'));
-            const fecha = @json($selectedMeasurement ? ($selectedMeasurement->date_formatted ?: ($selectedMeasurement->date ?: date('d/m/Y'))) : ($anexo2Data['profesional_fecha'] ?: date('d/m/Y')));
-            const actividad = @json($selectedMeasurement ? ($selectedMeasurement->factor_riesgo ?: ($anexo2Data['actividad_principal'] ?? 'Gestionar y gerentar el trabajo del personal')) : 'Gestionar y gerentar el trabajo del personal');
-            const tiempo = parseInt(@json($selectedMeasurement ? ($selectedMeasurement->tiempo_exposicion_horas ?: 8) : 8), 10) || 8;
+            const getDocText = (id, fallback) => {
+                const el = document.getElementById(id);
+                const txt = el && el.innerText ? el.innerText.trim() : '';
+                return txt !== '' ? txt : fallback;
+            };
+            const puesto = getDocText('doc_val_puesto_trabajo', @json($selectedMeasurement ? $selectedMeasurement->puesto_trabajo : ($anexo2Data['puesto_trabajo'] ?? 'Gerente general')));
+            const area = getDocText('doc_val_area_sector', @json($selectedMeasurement ? ($selectedMeasurement->area_sector ?: 'Administración') : ($anexo2Data['area_sector'] ?? 'Administración')));
+            const trabajador = getDocText('doc_val_nombre_trabajador', @json($selectedMeasurement ? (is_array($selectedMeasurement->nombres_trabajadores) ? implode(', ', array_filter($selectedMeasurement->nombres_trabajadores)) : ($selectedMeasurement->nombres_trabajadores ?: ($anexo2Data['nombre_trabajador'] ?? 'Carlos Rene Ichuta Ichuta'))) : ($anexo2Data['nombre_trabajador'] ?? 'Carlos Rene Ichuta Ichuta')));
+            const fecha = getDocText('doc_val_fecha', @json($selectedMeasurement ? ($selectedMeasurement->date_formatted ?: ($selectedMeasurement->date ?: date('d/m/Y'))) : ($anexo2Data['profesional_fecha'] ?: date('d/m/Y'))));
+            const actividad = getDocText('doc_val_actividad', @json($selectedMeasurement ? ($selectedMeasurement->factor_riesgo ?: ($anexo2Data['actividad_principal'] ?? 'Gestionar y gerentar el trabajo del personal')) : 'Gestionar y gerentar el trabajo del personal'));
+            const tiempo = parseInt(getDocText('doc_val_tiempo_exposicion', @json($selectedMeasurement ? ($selectedMeasurement->tiempo_exposicion_horas ?: 8) : 8)), 10) || 8;
 
             const scoreA = @json($rosaScores['score_a_tiempo']);
             const scoreB = @json($rosaScores['score_b']);
@@ -3700,7 +3699,7 @@
       xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
-<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="ProgId" content="Word.Document">
 <meta name="Generator" content="Microsoft Word 15">
 <meta name="Originator" content="Microsoft Word 15">
@@ -3715,16 +3714,23 @@
 <![endif]-->
 <style>
   @page WordSection1 {
-    size: 612.0pt 792.0pt;
-    margin: 36.0pt 36.0pt 36.0pt 36.0pt;
-    mso-header-margin: 0pt;
-    mso-footer-margin: 0pt;
+    size: 21.59cm 27.94cm; /* Carta / Letter */
+    margin: 1.2cm 1.5cm 1.0cm 1.5cm; /* Mismo tamaño de hoja y márgenes que Anexo 2 */
+    mso-header-margin: 35.4pt;
+    mso-footer-margin: 35.4pt;
     mso-paper-source: 0;
   }
-  div.WordSection1 { page: WordSection1; }
+  div.WordSection1 {
+    page: WordSection1;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9.0pt !important;
+    color: #000000;
+    width: 100%;
+  }
   body {
     font-family: Arial, sans-serif;
     font-size: 9.0pt;
+    mso-ansi-font-size: 9.0pt;
     color: #000000;
     margin: 0;
     padding: 0;
@@ -3763,8 +3769,9 @@
   }
 </style>
 </head>
-<body>
-<div class="WordSection1">
+<body style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; margin: 0; padding: 0;">
+<!--StartFragment-->
+<div class="WordSection1" style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; color: #000000; width: 100%;">
 
   <!-- Header Box -->
   <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border: 1.0pt solid #000000; margin-bottom: 6pt;">
@@ -3884,18 +3891,18 @@
   <!-- 4. Análisis técnico del puesto -->
   <p class="sec-title">4. Análisis técnico del puesto</p>
   ${analisisTecnico ? `<p class="MsoNormal" style="margin-top: 2pt; margin-bottom: 4pt; text-align: justify; line-height: 1.25;">${escapeHtml(analisisTecnico)}</p>` : ''}
-  <table width="75%" align="center" border="0" cellspacing="0" cellpadding="0" style="width: 75%; margin: 4pt auto 6pt auto; border: none;">
+  <table width="75%" align="center" border="0" cellspacing="0" cellpadding="0" style="width: 75%; margin: 4pt auto 6pt auto; border: none !important; mso-border-alt: none;">
     <tr>
-      <td width="38%" style="border: none; padding: 1pt 0;">Puntuación final ROSA de:</td>
-      <td width="62%" style="border: none; padding: 1pt 0; font-weight: bold;">${scoreFinal}</td>
+      <td width="38%" style="border: none !important; mso-border-alt: none; padding: 1pt 0;">Puntuación final ROSA de:</td>
+      <td width="62%" style="border: none !important; mso-border-alt: none; padding: 1pt 0; font-weight: bold;">${scoreFinal}</td>
     </tr>
     <tr>
-      <td width="38%" style="border: none; padding: 1pt 0;">Nivel de riesgo:</td>
-      <td width="62%" style="border: none; padding: 1pt 0; font-weight: bold;">${riskLevel}</td>
+      <td width="38%" style="border: none !important; mso-border-alt: none; padding: 1pt 0;">Nivel de riesgo:</td>
+      <td width="62%" style="border: none !important; mso-border-alt: none; padding: 1pt 0; font-weight: bold;">${riskLevel}</td>
     </tr>
     <tr>
-      <td width="38%" style="border: none; padding: 1pt 0;">Este resultado indica que:</td>
-      <td width="62%" style="border: none; padding: 1pt 0; font-weight: bold;">${actionRequired}</td>
+      <td width="38%" style="border: none !important; mso-border-alt: none; padding: 1pt 0;">Este resultado indica que:</td>
+      <td width="62%" style="border: none !important; mso-border-alt: none; padding: 1pt 0; font-weight: bold;">${actionRequired}</td>
     </tr>
   </table>
 
@@ -3938,6 +3945,7 @@
   </table>
 
 </div>
+<!--EndFragment-->
 </body>
 </html>`;
         }
@@ -3973,19 +3981,6 @@
 
         // Descargar Evaluación Detallada como documento Word (.doc)
         function downloadEvaluacionDetalladaDoc() {
-            const elAnalisis = document.getElementById('doc_val_analisis_tecnico_narrative');
-            const elObs = document.getElementById('doc_val_observaciones_narrative');
-            const elRec = document.getElementById('doc_val_recomendaciones_narrative');
-
-            const hasContent = (elAnalisis && elAnalisis.textContent.trim().length > 0) ||
-                               (elObs && elObs.textContent.trim().length > 0) ||
-                               (elRec && elRec.textContent.trim().length > 0);
-
-            if (!hasContent) {
-                showActionToast('Primero debes generar el contenido con IA antes de descargar el documento Word.', 'warning');
-                return;
-            }
-
             const html = generateEvaluacionDetalladaWordHtml();
             const blob = new Blob(['\ufeff' + html], {
                 type: 'application/msword;charset=utf-8'
@@ -4140,7 +4135,7 @@
       xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
-<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="ProgId" content="Word.Document">
 <meta name="Generator" content="Microsoft Word 15">
 <meta name="Originator" content="Microsoft Word 15">
@@ -4155,16 +4150,23 @@
 <![endif]-->
 <style>
   @page WordSection1 {
-    size: 612.0pt 792.0pt;
-    margin: 36.0pt 36.0pt 36.0pt 36.0pt;
-    mso-header-margin: 0pt;
-    mso-footer-margin: 0pt;
+    size: 21.59cm 27.94cm; /* Carta / Letter */
+    margin: 1.2cm 1.5cm 1.0cm 1.5cm; /* Mismo tamaño de hoja y márgenes que Anexo 2 */
+    mso-header-margin: 35.4pt;
+    mso-footer-margin: 35.4pt;
     mso-paper-source: 0;
   }
-  div.WordSection1 { page: WordSection1; }
+  div.WordSection1 {
+    page: WordSection1;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9.0pt !important;
+    color: #000000;
+    width: 100%;
+  }
   body {
     font-family: Arial, sans-serif;
     font-size: 9.0pt;
+    mso-ansi-font-size: 9.0pt;
     color: #000000;
     margin: 0;
     padding: 0;
@@ -4197,8 +4199,9 @@
   }
 </style>
 </head>
-<body>
-<div class="WordSection1">
+<body style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; margin: 0; padding: 0;">
+<!--StartFragment-->
+<div class="WordSection1" style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; color: #000000; width: 100%;">
 
   <!-- Header Box -->
   <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border: 1.0pt solid #000000;">
@@ -4317,6 +4320,7 @@
   </table>
 
 </div>
+<!--EndFragment-->
 </body>
 </html>`;
         }
@@ -4857,7 +4861,7 @@
       xmlns:m="http://schemas.microsoft.com/office/2004/12/omml"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
-<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="ProgId" content="Word.Document">
 <meta name="Generator" content="Microsoft Word 15">
 <meta name="Originator" content="Microsoft Word 15">
@@ -4872,16 +4876,23 @@
 <![endif]-->
 <style>
   @page WordSection1 {
-    size: 612.0pt 792.0pt;
-    margin: 36.0pt 36.0pt 36.0pt 36.0pt;
-    mso-header-margin: 0pt;
-    mso-footer-margin: 0pt;
+    size: 21.59cm 27.94cm; /* Carta / Letter */
+    margin: 1.2cm 1.5cm 1.0cm 1.5cm; /* Mismo tamaño de hoja y márgenes que Anexo 2 */
+    mso-header-margin: 35.4pt;
+    mso-footer-margin: 35.4pt;
     mso-paper-source: 0;
   }
-  div.WordSection1 { page: WordSection1; }
+  div.WordSection1 {
+    page: WordSection1;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9.0pt !important;
+    color: #000000;
+    width: 100%;
+  }
   body {
     font-family: Arial, sans-serif;
     font-size: 9.0pt;
+    mso-ansi-font-size: 9.0pt;
     color: #000000;
     margin: 0;
     padding: 0;
@@ -4914,8 +4925,9 @@
   }
 </style>
 </head>
-<body>
-<div class="WordSection1">
+<body style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; margin: 0; padding: 0;">
+<!--StartFragment-->
+<div class="WordSection1" style="font-family: Arial, sans-serif; font-size: 9.0pt; mso-ansi-font-size: 9.0pt; color: #000000; width: 100%;">
 
   <!-- Header Box -->
   <table width="100%" border="1" cellspacing="0" cellpadding="0" style="width: 100%; border: 1.0pt solid #000000;">
@@ -4993,6 +5005,7 @@
   </table>
 
 </div>
+<!--EndFragment-->
 </body>
 </html>`;
         }
@@ -5028,27 +5041,13 @@
                 if (input) input.value = text;
             }
 
-            // Comprobar estado del botón de descarga de Word
-            const elAT = document.getElementById('doc_val_analisis_tecnico_narrative');
-            const elObs = document.getElementById('doc_val_observaciones_narrative');
-            const elRec = document.getElementById('doc_val_recomendaciones_narrative');
-            const hasContent = (elAT && elAT.innerText.trim().length > 0) ||
-                               (elObs && elObs.innerText.trim().length > 0) ||
-                               (elRec && elRec.innerText.trim().length > 0);
-            
+            // Mantener siempre disponible el botón de descarga de Word del Paso 3
             const btnWord = document.getElementById('btnDownloadStep3Word');
             if (btnWord) {
-                if (hasContent) {
-                    btnWord.disabled = false;
-                    btnWord.style.opacity = '1';
-                    btnWord.style.cursor = 'pointer';
-                    btnWord.removeAttribute('disabled');
-                } else {
-                    btnWord.disabled = true;
-                    btnWord.style.opacity = '0.5';
-                    btnWord.style.cursor = 'not-allowed';
-                    btnWord.setAttribute('disabled', 'disabled');
-                }
+                btnWord.disabled = false;
+                btnWord.style.opacity = '1';
+                btnWord.style.cursor = 'pointer';
+                btnWord.removeAttribute('disabled');
             }
 
             clearTimeout(narrativeAutoSaveTimer);
@@ -5408,13 +5407,13 @@ Genera la redacción técnica especializada dividida obligatoriamente en los sig
             if (obsInput) obsInput.value = '';
             if (recInput) recInput.value = '';
 
-            // Deshabilitar botón de descarga de Word
+            // Mantener disponible el botón de descarga de Word del Paso 3
             const btnWord = document.getElementById('btnDownloadStep3Word');
             if (btnWord) {
-                btnWord.disabled = true;
-                btnWord.style.opacity = '0.5';
-                btnWord.style.cursor = 'not-allowed';
-                btnWord.setAttribute('disabled', 'disabled');
+                btnWord.disabled = false;
+                btnWord.style.opacity = '1';
+                btnWord.style.cursor = 'pointer';
+                btnWord.removeAttribute('disabled');
             }
 
             // Auto-guardar vaciado en el servidor

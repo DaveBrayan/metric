@@ -72,7 +72,9 @@
         // Compatibilidad global directa
         window.MODULE_ID = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.moduleId;
         window.CSRF_TOKEN = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.csrfToken;
-        window.ALL_MEASUREMENTS_DATA = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements;
+        const rawMeas = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements;
+        window.ALL_MEASUREMENTS_DATA = Array.isArray(rawMeas) ? rawMeas : Object.values(rawMeas || {});
+        window.METRIC_RUIDO_OCUPACIONAL_CONFIG.measurements = window.ALL_MEASUREMENTS_DATA;
         window.TECHNICAL_HEADER_DATA = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.technicalHeader;
         window.PHOTO_REPORT_INITIAL_SETTINGS = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.photoReportSettings;
         window.REGISTERED_BY_HEADER = window.METRIC_RUIDO_OCUPACIONAL_CONFIG.registeredByHeader;
