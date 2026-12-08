@@ -1332,18 +1332,31 @@
                             </h2>
                         </div>
 
-                        <!-- Selector de puesto para resaltar valores en matrices -->
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <label for="step2MeasSelect" style="font-size: 12.5px; font-weight: 700; color: #475569;">Puesto:</label>
-                            <select id="step2MeasSelect" class="anexo2-select" onchange="changeMeasurement(this.value)" style="padding: 5px 12px; font-size: 12.5px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px;">
-                                @forelse($allMeasurements as $mOption)
-                                    <option value="{{ $mOption->id }}" {{ $selectedMeasurement && $selectedMeasurement->id === $mOption->id ? 'selected' : '' }}>
-                                        Punto {{ $mOption->point_number }}: {{ $mOption->puesto_trabajo ?: 'Puesto '.$mOption->point_number }} (Score ROSA: {{ $mOption->calculated_score_final ?? $mOption->score_final }})
-                                    </option>
-                                @empty
-                                    <option value="">Sin mediciones registradas</option>
-                                @endforelse
-                            </select>
+                        <!-- Selector de puesto y botón de descarga Word -->
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <label for="step2MeasSelect" style="font-size: 12.5px; font-weight: 700; color: #475569;">Puesto:</label>
+                                <select id="step2MeasSelect" class="anexo2-select" onchange="changeMeasurement(this.value)" style="padding: 5px 12px; font-size: 12.5px; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px;">
+                                    @forelse($allMeasurements as $mOption)
+                                        <option value="{{ $mOption->id }}" {{ $selectedMeasurement && $selectedMeasurement->id === $mOption->id ? 'selected' : '' }}>
+                                            Punto {{ $mOption->point_number }}: {{ $mOption->puesto_trabajo ?: 'Puesto '.$mOption->point_number }} (Score ROSA: {{ $mOption->calculated_score_final ?? $mOption->score_final }})
+                                        </option>
+                                    @empty
+                                        <option value="">Sin mediciones registradas</option>
+                                    @endforelse
+                                </select>
+                            </div>
+
+                            <button type="button" class="btn-download-sheet" id="btnDownloadStep2Word" onclick="downloadRosaMatricesDoc()"
+                                title="Descargar Matrices Normativas ROSA compatible con Microsoft Word (.doc) en formato vertical Carta">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="7 10 12 15 17 10" />
+                                    <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                                <span>Descargar Word (.doc)</span>
+                            </button>
                         </div>
                     </div>
 
@@ -3445,16 +3458,30 @@
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 <meta name="ProgId" content="Word.Document">
 <meta name="Generator" content="Microsoft Word 15">
+<meta name="Originator" content="Microsoft Word 15">
+<!--[if gte mso 9]>
+<xml>
+  <w:WordDocument>
+    <w:View>Print</w:View>
+    <w:Zoom>100</w:Zoom>
+    <w:DoNotOptimizeForBrowser/>
+  </w:WordDocument>
+</xml>
+<![endif]-->
 <style>
   @page WordSection1 {
-    size: 21.59cm 27.94cm;
-    margin: 1.5cm 1.5cm 1.5cm 1.5cm;
+    size: 21.59cm 27.94cm; /* Carta / Letter */
+    margin: 1.2cm 1.5cm 1.0cm 1.5cm; /* Mismo tamaño de hoja y márgenes que los demás pasos */
+    mso-header-margin: 35.4pt;
+    mso-footer-margin: 35.4pt;
+    mso-paper-source: 0;
   }
   div.WordSection1 {
     page: WordSection1;
     font-family: Arial, Helvetica, sans-serif !important;
     font-size: 8.5pt !important;
     color: #000000;
+    width: 100%;
   }
   table {
     border-collapse: collapse;
@@ -3497,8 +3524,9 @@
   }
 </style>
 </head>
-<body style="font-family: Arial, sans-serif; font-size: 8.5pt; margin: 0; padding: 0;">
-<div class="WordSection1">
+<body style="font-family: Arial, sans-serif; font-size: 8.5pt; mso-ansi-font-size: 8.5pt; margin: 0; padding: 0;">
+<!--StartFragment-->
+<div class="WordSection1" style="font-family: Arial, sans-serif; font-size: 8.5pt; mso-ansi-font-size: 8.5pt; color: #000000; width: 100%;">
 
     <div align="center" style="text-align: center; margin-bottom: 10pt;">
         <p style="margin: 0; font-size: 11.0pt; font-weight: bold; text-transform: uppercase;">MÉTODO ROSA (Rapid Office Strain Assessment)</p>
@@ -3556,6 +3584,7 @@
     <p class="caption-txt">Tabla E. Puntuación final del método ROSA. Las casillas sombreadas corresponden al nivel de acción que requiere actuación.</p>
 
 </div>
+<!--EndFragment-->
 </body>
 </html>`;
         }
