@@ -79,7 +79,12 @@ class DashboardController extends Controller
         $alerts = $this->alerts($summary, $compliance, $risks, $equipment);
 
         $staff = Staff::all()->keyBy('id');
-        $projects = $projectModels->map(fn ($p) => $this->projectCard($p, $staff, $now));
+        $recentProjects = $moduleModels->filter(
+            fn ($m) => collect(self::MEASUREMENT_RELATIONS)->contains(
+                fn ($rel) => $m->$rel->contains(fn ($r) => $r->created_at && $r->created_at->gte($now->copy()->subDays(30)))
+            )
+        )->pluck('project_id')->unique();
+        $projects = $projectModels->map(fn ($p) => $this->projectCard($p, $now, $recentProjects->contains($p->id)));
         $team = $this->team($moduleModels, $staff);
         $personnel = [
             'staff' => $staff->count(),
@@ -93,10 +98,7 @@ class DashboardController extends Controller
             'idle' => $modules->where('state', 'idle')->count(),
         ];
 
-        $curve = $this->progressCurve($moduleModels, $now);
-
         return view('dashboard', compact(
-            'curve',
             'projects', 'team', 'personnel', 'states', 'equipment',
             'companies', 'companyId', 'summary', 'compliance', 'activity', 'alerts', 'now'
         ));
@@ -115,50 +117,6 @@ class DashboardController extends Controller
         ];
     }
 
-    /** Puntos terminados acumulados al cierre de cada mes (sin contar excedentes de la meta). */
-    private function progressCurve(Collection $modules, Carbon $now): array
-    {
-        $dates = $modules->flatMap(function ($module) {
-            $records = collect(self::MEASUREMENT_RELATIONS)->flatMap(fn ($rel) => $module->$rel)
-                ->pluck('created_at')->filter()->sort()->values();
-
-            return $records->take($this->moduleProgress($module)['done']);
-        });
-
-        $points = [];
-        for ($i = 5; $i >= 0; $i--) {
-            $month = $now->copy()->startOfMonth()->subMonths($i);
-            $end = $month->copy()->endOfMonth();
-            $points[] = [
-                'label' => ucfirst($month->locale('es')->isoFormat('MMM')),
-                'full' => ucfirst($month->locale('es')->isoFormat('MMMM YYYY')),
-                'value' => $dates->filter(fn ($d) => $d->lte($end))->count(),
-            ];
-        }
-
-        // Coordenadas en porcentaje, con margen superior para las etiquetas
-        $max = max(1, ...array_column($points, 'value'));
-        foreach ($points as $i => &$point) {
-            $point['x'] = round(($i + 0.5) / count($points) * 100, 2);
-            $point['y'] = round(100 - $point['value'] / $max * 80, 2);
-        }
-        unset($point);
-
-        $line = 'M ' . $points[0]['x'] . ' ' . $points[0]['y'];
-        for ($i = 1; $i < count($points); $i++) {
-            $a = $points[$i - 1];
-            $b = $points[$i];
-            $mid = round(($a['x'] + $b['x']) / 2, 2);
-            $line .= " C $mid {$a['y']}, $mid {$b['y']}, {$b['x']} {$b['y']}";
-        }
-
-        return [
-            'points' => $points,
-            'line' => $line,
-            'area' => $line . ' L ' . end($points)['x'] . ' 100 L ' . $points[0]['x'] . ' 100 Z',
-        ];
-    }
-
     private function staffIds(MeasurementModule $module): array
     {
         $ids = $module->field_staff_ids ?: [$module->field_staff_id];
@@ -166,30 +124,31 @@ class DashboardController extends Controller
         return array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
     }
 
-    private function projectCard(Project $project, Collection $staff, Carbon $now): array
+    private function projectCard(Project $project, Carbon $now, bool $active): array
     {
         $modules = $project->modules->map(fn ($m) => $this->moduleProgress($m));
         $total = $modules->sum('total');
         $done = $modules->sum('done');
-        $start = $project->start_date ? Carbon::parse($project->start_date) : null;
+        $pct = $total > 0 ? (int) round($done / $total * 100) : 0;
+
+        [$signal, $tone] = match (true) {
+            $total > 0 && $done >= $total => ['Completado', 'good'],
+            $project->end_date && Carbon::parse($project->end_date)->endOfDay()->lt($now) => ['Atrasado', 'bad'],
+            !$active => ['Sin actividad', 'warn'],
+            default => ['Al día', 'good'],
+        };
 
         return [
             'id' => $project->id,
             'name' => $project->name,
-            'code' => $project->code,
             'client' => $project->company?->name ?? 'Sin empresa',
-            'status' => $project->status,
-            'manager' => $project->manager?->name ?? 'Sin asignar',
-            'staff' => $project->modules->flatMap(fn ($m) => $this->staffIds($m))->unique()
-                ->map(fn ($id) => $staff->get($id)?->full_name)->filter()->values()->all(),
+            'manager' => $project->manager?->name ?? 'Sin responsable',
             'modules' => $modules->count(),
             'modules_done' => $modules->where('state', 'done')->count(),
-            'equipment' => $project->modules->pluck('equipment_id')->filter()->unique()->count(),
-            'total' => $total,
-            'done' => $done,
-            'pct' => $total > 0 ? (int) round($done / $total * 100) : 0,
-            'start' => $start?->format('d/m/Y'),
-            'days' => $start ? max(0, (int) $start->diffInDays($now)) : null,
+            'pct' => $pct,
+            'signal' => $signal,
+            'tone' => $tone,
+            'start' => $project->start_date ? Carbon::parse($project->start_date)->format('d/m/Y') : null,
         ];
     }
 

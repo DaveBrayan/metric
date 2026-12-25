@@ -89,40 +89,25 @@
     <section class="dx-card dx-in">
         <header class="dx-head">
             <h2>Avance de proyectos</h2>
-            <span class="dx-muted">Puntos terminados acumulados · {{ $summary['done'] }} de {{ $summary['total'] }}</span>
+            <span class="dx-muted">{{ $summary['done'] }} de {{ $summary['total'] }} puntos</span>
         </header>
 
-        <div class="dx-curve">
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                    <linearGradient id="dxArea" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0" stop-color="#0e9fc2" stop-opacity="0.3"/>
-                        <stop offset="1" stop-color="#0e9fc2" stop-opacity="0"/>
-                    </linearGradient>
-                </defs>
-                <path d="{{ $curve['area'] }}" fill="url(#dxArea)"/>
-                <path d="{{ $curve['line'] }}" class="dx-curve-line"/>
-            </svg>
-            @foreach($curve['points'] as $point)
-                <span class="dx-point" tabindex="0" style="left: {{ $point['x'] }}%; top: {{ $point['y'] }}%"
-                      title="{{ $point['full'] }}: {{ $point['value'] }} puntos acumulados"><b>{{ $point['value'] }}</b></span>
-            @endforeach
-        </div>
-        <div class="dx-curve-axis">
-            @foreach($curve['points'] as $point)
-                <span>{{ $point['label'] }}</span>
-            @endforeach
-        </div>
-
-        @foreach($projects as $project)
-            <a class="dx-project" href="{{ route('modules.index', ['project_id' => $project['id']]) }}">
-                <span><b>{{ $project['name'] }}</b><small>{{ $project['client'] }} · {{ $project['status'] }}</small></span>
-                <span><small>Responsable</small>{{ $project['manager'] }}</span>
-                <span><small>Personal</small>{{ implode(', ', $project['staff']) ?: 'Sin asignar' }}</span>
-                <span><small>Módulos terminados</small>{{ $project['modules_done'] }} de {{ $project['modules'] }}</span>
-                <span class="dx-project-pct">{{ $project['pct'] }}%</span>
+        @forelse($projects as $project)
+            <a class="dx-project" href="{{ route('modules.index', ['project_id' => $project['id']]) }}"
+               @if($project['start']) title="Inicio: {{ $project['start'] }}" @endif>
+                <span class="dx-project-line">
+                    <b>{{ $project['name'] }} · {{ $project['client'] }}</b>
+                    <strong>{{ $project['pct'] }}%</strong>
+                </span>
+                <span class="dx-track"><i style="width: {{ $project['pct'] }}%"></i></span>
+                <span class="dx-project-line">
+                    <span class="dx-muted">{{ $project['manager'] }} · {{ $project['modules_done'] }} de {{ $project['modules'] }} módulos</span>
+                    <span class="dx-tag is-{{ $project['tone'] }}">{{ $project['signal'] }}</span>
+                </span>
             </a>
-        @endforeach
+        @empty
+            <p class="dx-empty">No hay proyectos registrados.</p>
+        @endforelse
     </section>
 
     {{-- Gráficos de distribución --}}
