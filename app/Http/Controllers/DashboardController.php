@@ -2,411 +2,238 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ColdStressMeasurement;
 use App\Models\Company;
-use App\Models\DosimetryMeasurement;
 use App\Models\Equipment;
-use App\Models\GasMeasurement;
-use App\Models\HeatStressMeasurement;
-use App\Models\IlluminationMeasurement;
 use App\Models\MeasurementModule;
-use App\Models\NoiseMeasurement;
-use App\Models\OpacityMeasurement;
-use App\Models\ParticulasAmbientalesMeasurement;
-use App\Models\ParticulasMeasurement;
 use App\Models\Project;
-use App\Models\RebaMeasurement;
-use App\Models\RosaMeasurement;
-use App\Models\RuidoAmbientalMeasurement;
-use App\Models\VentilationMeasurement;
 use App\Services\SystemSetting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Collection;
 
 class DashboardController extends Controller
 {
+    /** Relación de mediciones de cada tipo de módulo. */
+    private const MEASUREMENT_RELATIONS = [
+        'illuminationMeasurements', 'ventilationMeasurements', 'dosimetryMeasurements',
+        'noiseMeasurements', 'ruidoAmbientalMeasurements', 'opacityMeasurements',
+        'coldStressMeasurements', 'heatStressMeasurements', 'rebaMeasurements',
+        'rosaMeasurements', 'fireActivityMeasurements', 'fireWeightMeasurements',
+        'gasMeasurements', 'photographicInspections', 'particulasMeasurements',
+        'particulasAmbientalesMeasurements', 'vibracionMeasurements',
+        'contaminantesQuimicosMeasurements',
+    ];
+
     public function index(Request $request)
     {
-        $currentUser = Auth::user();
-        $userName = $currentUser ? $currentUser->name : 'Usuario';
-        $timezone = SystemSetting::getTimezone();
-        $now = Carbon::now($timezone);
-        $today = $now->copy()->startOfDay();
-        $currentDate = $now->copy()->locale('es')->isoFormat('D [de] MMMM, YYYY');
-        $currentPeriodLabel = ucfirst($now->copy()->locale('es')->isoFormat('MMMM YYYY')) . ' (Ciclo Activo)';
+        $now = Carbon::now(SystemSetting::getTimezone());
 
-        // 1. Empresas desde BD
-        $companiesFromDb = Company::orderBy('name')->get();
-        $companiesList = [
-            ['id' => 'all', 'name' => 'Todas las Empresas (' . $companiesFromDb->count() . ')'],
-        ];
-        foreach ($companiesFromDb as $comp) {
-            $companiesList[] = [
-                'id' => strtolower((string) $comp->code),
-                'name' => $comp->name,
-            ];
-        }
+        $companies = Company::orderBy('name')->get(['id', 'name']);
+        $companyId = $companies->firstWhere('id', (int) $request->query('empresa'))?->id;
 
-        // 2. Proyectos y módulos reales
-        $projectsModels = Project::with(['company', 'modules'])->orderBy('id', 'desc')->get();
-        $modulesModels = MeasurementModule::with('equipment')->get();
+        $projectModels = Project::with(['company', 'modules'])
+            ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
+            ->orderByDesc('id')
+            ->get();
 
-        // Sincronizar totales en proyectos cuya meta o conteo aún esté en 0 teniendo módulos
-        foreach ($projectsModels as $prj) {
-            $modTotal = (int) $prj->modules->sum('points_total');
-            $modCompleted = (int) $prj->modules->sum('points_completed');
-            if ($prj->modules->isNotEmpty() && ((int) $prj->points_total !== $modTotal || (int) $prj->points_completed !== $modCompleted)) {
-                $prj->recalculateProgress();
+        // Sincronizar totales de proyectos con sus módulos
+        foreach ($projectModels as $project) {
+            if ($project->modules->isNotEmpty()
+                && ((int) $project->points_total !== (int) $project->modules->sum('points_total')
+                    || (int) $project->points_completed !== (int) $project->modules->sum('points_completed'))) {
+                $project->recalculateProgress();
             }
         }
 
-        $totalProjects = $projectsModels->count();
-        $totalPointsTarget = (int) $modulesModels->sum('points_total');
-        $totalPointsDone = (int) $modulesModels->sum('points_completed');
-        $avgCompliance = $totalProjects > 0
-            ? round((float) $projectsModels->avg('compliance_pct'), 1)
-            : 0.0;
+        $moduleModels = MeasurementModule::with(self::MEASUREMENT_RELATIONS)
+            ->whereIn('project_id', $projectModels->pluck('id'))
+            ->get();
 
-        // 3. Inventario real de equipos y estado de calibración
-        $allEquipments = Equipment::with('calibrations')->orderBy('name')->get();
-        $totalEquipments = $allEquipments->count();
-        $operativosCount = 0;
-        $vigentesCount = 0;
-        $porVencerCount = 0;
-        $vencidosCount = 0;
-        $sinCalibrarCount = 0;
+        $modules = $moduleModels->map(fn ($m) => $this->moduleRow($m, $projectModels))
+            ->sortBy([['pct', 'desc'], ['records', 'desc'], ['name', 'asc']])
+            ->values();
 
-        $equipmentInventory = $allEquipments->map(function ($eq) use (
-            $today,
-            &$operativosCount,
-            &$vigentesCount,
-            &$porVencerCount,
-            &$vencidosCount,
-            &$sinCalibrarCount
-        ) {
-            $opStatus = $eq->status ?: 'Operativo';
-            $isOperativo = strtolower($opStatus) === 'operativo';
-            if ($isOperativo) {
-                $operativosCount++;
-            }
+        $records = $moduleModels->flatMap(
+            fn ($m) => collect(self::MEASUREMENT_RELATIONS)->flatMap(fn ($rel) => $m->$rel)
+        );
 
-            $calibState = $eq->evaluateCalibration($today);
-            match ($calibState['status']) {
-                'vigente' => $vigentesCount++,
-                'por_vencer' => $porVencerCount++,
-                'vencido' => $vencidosCount++,
-                default => $sinCalibrarCount++,
-            };
+        $total = (int) $modules->sum('total');
+        $done = (int) $modules->sum('done');
 
-            $pillTheme = match ($calibState['status']) {
-                'vigente' => $isOperativo ? 'done' : 'pending',
-                'por_vencer' => 'in_progress',
-                'vencido' => 'alert',
-                default => 'pending',
-            };
-
-            $validityLabel = $calibState['next_date_formatted']
-                ? ($calibState['status'] === 'vencido'
-                    ? 'Vencida: ' . $calibState['next_date_formatted']
-                    : 'Vigente: ' . $calibState['next_date_formatted'])
-                : 'Sin certificado registrado';
-
-            $brandModel = trim(($eq->brand ? $eq->brand . ' ' : '') . ($eq->model ?: ''));
-
-            return [
-                'id' => $eq->id,
-                'name' => $eq->name . ($brandModel !== '' ? " ({$brandModel})" : ''),
-                'status' => $opStatus,
-                'calibration_status' => $calibState['status'],
-                'calibration_label' => $calibState['label'],
-                'validity' => $validityLabel,
-                'theme' => $pillTheme,
-            ];
-        })->take(8)->values()->toArray();
-
-        $calibCoveragePct = $totalEquipments > 0 ? round(($vigentesCount / $totalEquipments) * 100) : 0;
-
-        $systemHealth = [
-            'overall_compliance' => $avgCompliance,
-            'compliance_label' => $totalProjects > 0
-                ? "{$avgCompliance}% AVANCE GLOBAL ({$totalPointsDone}/{$totalPointsTarget} PTS)"
-                : 'SIN PROYECTOS REGISTRADOS',
-            'critical_alerts' => $vencidosCount,
-            'active_sensors' => $totalPointsDone,
-            'calibrated_instruments' => $vigentesCount,
-            'total_instruments' => $totalEquipments,
-            'operativos_instruments' => $operativosCount,
-            'calib_coverage_pct' => $calibCoveragePct,
-            'sin_calibrar' => $sinCalibrarCount,
-            'vencidos' => $vencidosCount,
-            'por_vencer' => $porVencerCount,
+        $summary = [
+            'total' => $total,
+            'done' => $done,
+            'pending' => max(0, $total - $done),
+            'pct' => $total > 0 ? round($done / $total * 100, 1) : 0,
+            'projects' => $projectModels->count(),
+            'projects_done' => $projectModels->where('status', 'Completado')->count(),
+            'modules' => $modules->count(),
+            'modules_done' => $modules->where('state', 'done')->count(),
+            'modules_active' => $modules->where('state', 'active')->count(),
+            'modules_idle' => $modules->where('state', 'idle')->count(),
+            'records' => $records->count(),
+            'records_30d' => $records->filter(fn ($r) => $r->created_at && $r->created_at->gte($now->copy()->subDays(30)))->count(),
+            'last_record' => $records->max('created_at'),
         ];
 
-        // 4. Tarjetas de 5 Líneas de Monitoreo con lecturas reales de BD
-        $modulesTelemetry = [
-            $this->buildModuleTelemetryCard(
-                key: 'dosimetria',
-                name: 'Dosimetría de Ruido',
-                unit: 'dB(A) Leq',
-                limitText: 'LMP: 85 dB(A)',
-                theme: 'cyan',
-                avgValue: DosimetryMeasurement::avg('leq_t_db'),
-                decimals: 1,
-                nonCompliantCount: DosimetryMeasurement::where('cumple', 'NO')->count(),
-                totalMeasurements: DosimetryMeasurement::count(),
-                moduleKeys: ['dosimetria', 'dosimetry']
-            ),
-            $this->buildModuleTelemetryCard(
-                key: 'ruido_ambiental',
-                name: 'Ruido Ambiental',
-                unit: 'dB(A) Leq',
-                limitText: 'LMP: Según Zona',
-                theme: 'lime',
-                avgValue: RuidoAmbientalMeasurement::avg('leq_d'),
-                decimals: 1,
-                nonCompliantCount: RuidoAmbientalMeasurement::where('is_compliant', false)->count(),
-                totalMeasurements: RuidoAmbientalMeasurement::count(),
-                moduleKeys: ['ruido_ambiental']
-            ),
-            $this->buildModuleTelemetryCard(
-                key: 'iluminacion',
-                name: 'Iluminación',
-                unit: 'Lux promedio',
-                limitText: 'NB / NTS-001',
-                theme: 'cyan',
-                avgValue: IlluminationMeasurement::avg('measured_lux'),
-                decimals: 0,
-                nonCompliantCount: IlluminationMeasurement::whereColumn('measured_lux', '<', 'required_lux')->count(),
-                totalMeasurements: IlluminationMeasurement::count(),
-                moduleKeys: ['iluminacion', 'iluminación']
-            ),
-            $this->buildModuleTelemetryCard(
-                key: 'opacidad',
-                name: 'Opacidad (Humos)',
-                unit: '% Opacidad',
-                limitText: 'LMP: Altitud',
-                theme: 'lime',
-                avgValue: OpacityMeasurement::avg('opa_promedio'),
-                decimals: 1,
-                suffix: '%',
-                nonCompliantCount: OpacityMeasurement::where('is_compliant', false)->count(),
-                totalMeasurements: OpacityMeasurement::count(),
-                moduleKeys: ['opacidad']
-            ),
-            $this->buildModuleTelemetryCard(
-                key: 'particulas',
-                name: 'Partículas (PM10)',
-                unit: 'mg/m³ PM10',
-                limitText: 'CMP: 3.0 mg/m³',
-                theme: 'cyan',
-                avgValue: ParticulasMeasurement::avg('pm10_prom'),
-                decimals: 2,
-                nonCompliantCount: 0,
-                totalMeasurements: ParticulasMeasurement::count(),
-                moduleKeys: ['particulas']
-            ),
-        ];
-
-        // 5. Serie real de actividad de mediciones para el gráfico SVG (24H / 7D / 30D / 1A)
-        $chartSeries = $this->buildRealChartSeries($now);
-
-        // 6. Matriz real de proyectos
-        $projects = $projectsModels->map(function ($prj, $index) {
-            $mods = $prj->modules;
-            $totalPoints = (int) $mods->sum('points_total');
-            $completedPoints = (int) $mods->sum('points_completed');
-            $effectiveCompleted = 0;
-            foreach ($mods as $m) {
-                $mt = max(0, (int) ($m->points_total ?? 0));
-                $mc = max(0, (int) ($m->points_completed ?? 0));
-                $effectiveCompleted += ($mt > 0) ? min($mc, $mt) : $mc;
-            }
-            $pct = $totalPoints > 0 ? (int) min(100, round(($effectiveCompleted / $totalPoints) * 100)) : 0;
-
-            return [
-                'id' => $prj->id,
-                'num' => str_pad($index + 1, 2, '0', STR_PAD_LEFT),
-                'company_key' => $prj->company ? strtolower((string) $prj->company->code) : 'all',
-                'name' => $prj->name,
-                'code' => $prj->code,
-                'client' => $prj->company ? $prj->company->name : 'Sin empresa',
-                'client_initial' => $prj->company ? strtoupper(substr($prj->company->name, 0, 1)) : 'S',
-                'client_theme' => $prj->company ? ($prj->company->theme ?? 'cyan') : 'cyan',
-                'modules_list' => $mods->pluck('name')->toArray(),
-                'points_text' => "$completedPoints de $totalPoints pts",
-                'points_pct' => $pct,
-                'compliance_pct' => round((float) $prj->compliance_pct, 1) . '%',
-                'status' => $prj->status,
-                'status_type' => $prj->status_type ?? 'pending',
-            ];
-        })->toArray();
-
-        // 7. Perfiles reales por empresa para el selector dinámico
-        $companyProfiles = [
-            'all' => [
-                'badge' => $systemHealth['compliance_label'],
-                'title' => 'Centro de Mando & Telemetría Ambiental',
-                'desc' => "Supervisión centralizada de {$companiesFromDb->count()} empresas clientes, {$totalProjects} proyectos y {$totalPointsDone} puntos registrados.",
-            ],
-        ];
-        foreach ($companiesFromDb as $comp) {
-            $compCode = strtolower((string) $comp->code);
-            $compProjects = $projectsModels->where('company_id', $comp->id);
-            $compMods = $compProjects->flatMap->modules;
-            $cTotalPts = (int) $compMods->sum('points_total');
-            $cDonePts = (int) $compMods->sum('points_completed');
-            $cAvg = $compProjects->count() > 0 ? round((float) $compProjects->avg('compliance_pct'), 1) : 0.0;
-
-            $companyProfiles[$compCode] = [
-                'badge' => strtoupper($comp->name) . ": {$cAvg}% AVANCE ({$cDonePts}/{$cTotalPts} PTS)",
-                'title' => "Monitoreo Ambiental — {$comp->name}",
-                'desc' => "{$compProjects->count()} proyectos vinculados y {$compMods->count()} módulos activos para {$comp->name}.",
-            ];
-        }
+        $compliance = $this->compliance($moduleModels);
+        $equipment = $this->equipment($now->copy()->startOfDay());
+        $activity = $this->monthlyActivity($records, $now);
+        $risks = $this->risks($moduleModels);
+        $projects = $projectModels->map(fn ($p) => $this->projectRow($p, $now));
 
         return view('dashboard', compact(
-            'companiesList',
-            'systemHealth',
-            'modulesTelemetry',
-            'equipmentInventory',
-            'projects',
-            'totalProjects',
-            'userName',
-            'currentDate',
-            'currentPeriodLabel',
-            'chartSeries',
-            'companyProfiles'
+            'companies', 'companyId', 'summary', 'modules', 'projects',
+            'compliance', 'equipment', 'activity', 'risks', 'now'
         ));
     }
 
-    private function buildModuleTelemetryCard(
-        string $key,
-        string $name,
-        string $unit,
-        string $limitText,
-        string $theme,
-        mixed $avgValue,
-        int $decimals,
-        int $nonCompliantCount,
-        int $totalMeasurements,
-        array $moduleKeys,
-        string $suffix = ''
-    ): array {
-        $mods = MeasurementModule::whereIn('key', $moduleKeys)->get();
-        $totalPts = (int) $mods->sum('points_total');
-        $donePts = (int) $mods->sum('points_completed');
-        $progress = $totalPts > 0 ? min(100, (int) round(($donePts / $totalPts) * 100)) : 0;
-
-        $equipmentName = $mods->pluck('calibration_equipment')->filter()->first() ?: 'Sin equipo asignado';
-        $hasData = $totalMeasurements > 0 && $avgValue !== null;
-        $metricValue = $hasData ? number_format((float) $avgValue, $decimals, '.', '') . $suffix : '—';
-
-        if (!$hasData) {
-            $status = 'Sin datos';
-            $statusTheme = 'pending';
-        } elseif ($nonCompliantCount > 0) {
-            $status = "{$nonCompliantCount} Excede(n)";
-            $statusTheme = 'alert';
-        } else {
-            $status = 'Conforme';
-            $statusTheme = 'done';
-        }
+    private function moduleRow(MeasurementModule $module, Collection $projects): array
+    {
+        $total = max(0, (int) $module->points_total);
+        $done = max(0, (int) $module->points_completed);
+        $done = $total > 0 ? min($done, $total) : $done;
+        $records = collect(self::MEASUREMENT_RELATIONS)->sum(fn ($rel) => $module->$rel->count());
 
         return [
-            'key' => $key,
-            'name' => $name,
-            'metric_value' => $metricValue,
-            'metric_unit' => $unit,
-            'limit_text' => $limitText,
-            'points_count' => "{$donePts}/{$totalPts} Puntos",
-            'progress' => $progress,
-            'status' => $status,
-            'status_theme' => $statusTheme,
-            'equipment' => $equipmentName,
-            'theme' => $theme,
+            'name' => $module->name,
+            'project' => $projects->firstWhere('id', $module->project_id)?->name,
+            'project_id' => $module->project_id,
+            'total' => $total,
+            'done' => $done,
+            'pct' => $total > 0 ? (int) round($done / $total * 100) : 0,
+            'records' => $records,
+            'state' => $total > 0 && $done >= $total ? 'done' : ($done > 0 ? 'active' : 'idle'),
         ];
     }
 
-    private function buildRealChartSeries(Carbon $now): array
+    private function projectRow(Project $project, Carbon $now): array
     {
-        $models = [
-            IlluminationMeasurement::class,
-            NoiseMeasurement::class,
-            RuidoAmbientalMeasurement::class,
-            DosimetryMeasurement::class,
-            VentilationMeasurement::class,
-            HeatStressMeasurement::class,
-            ColdStressMeasurement::class,
-            GasMeasurement::class,
-            OpacityMeasurement::class,
-            ParticulasMeasurement::class,
-            ParticulasAmbientalesMeasurement::class,
-            RebaMeasurement::class,
-            RosaMeasurement::class,
+        $total = (int) $project->modules->sum('points_total');
+        $done = (int) $project->modules->sum(
+            fn ($m) => (int) $m->points_total > 0 ? min((int) $m->points_completed, (int) $m->points_total) : (int) $m->points_completed
+        );
+        $start = $project->start_date ? Carbon::parse($project->start_date) : null;
+
+        return [
+            'id' => $project->id,
+            'name' => $project->name,
+            'code' => $project->code,
+            'client' => $project->company?->name ?? 'Sin empresa',
+            'status' => $project->status,
+            'total' => $total,
+            'done' => $done,
+            'pct' => $total > 0 ? (int) min(100, round($done / $total * 100)) : 0,
+            'modules' => $project->modules->count(),
+            'start' => $start?->format('d/m/Y'),
+            'days' => $start ? max(0, (int) $start->diffInDays($now)) : null,
+        ];
+    }
+
+    /** Resultados frente a norma, solo en los módulos que guardan un veredicto. */
+    private function compliance(Collection $modules): array
+    {
+        $flag = fn ($r) => $r->is_compliant === null ? null : (bool) $r->is_compliant;
+        $text = function ($r) {
+            $v = strtoupper(trim((string) $r->cumple));
+
+            return $v === '' ? null : in_array($v, ['SI', 'SÍ', 'CUMPLE', '1'], true);
+        };
+
+        $rules = [
+            'Iluminación' => ['illuminationMeasurements', fn ($r) => $r->measured_lux === null || $r->required_lux === null ? null : (float) $r->measured_lux >= (float) $r->required_lux],
+            'Ruido ocupacional' => ['noiseMeasurements', $text],
+            'Dosimetría' => ['dosimetryMeasurements', $text],
+            'Ruido ambiental' => ['ruidoAmbientalMeasurements', $flag],
+            'Ventilación' => ['ventilationMeasurements', $text],
+            'Estrés por calor' => ['heatStressMeasurements', $flag],
+            'Estrés por frío' => ['coldStressMeasurements', $flag],
+            'Opacidad' => ['opacityMeasurements', $flag],
         ];
 
-        $allDates = collect();
-        foreach ($models as $cls) {
-            try {
-                $dates = $cls::where('created_at', '>=', $now->copy()->subYear())->pluck('created_at');
-                $allDates = $allDates->merge($dates);
-            } catch (\Throwable $e) {
+        $rows = [];
+        foreach ($rules as $name => [$relation, $evaluate]) {
+            $results = $modules->flatMap(fn ($m) => $m->$relation)
+                ->map($evaluate)
+                ->filter(fn ($v) => $v !== null);
+            if ($results->isEmpty()) {
+                continue;
+            }
+            $ok = $results->filter()->count();
+            $rows[] = ['name' => $name, 'ok' => $ok, 'fail' => $results->count() - $ok];
+        }
+
+        $ok = array_sum(array_column($rows, 'ok'));
+        $fail = array_sum(array_column($rows, 'fail'));
+
+        return [
+            'rows' => collect($rows)->sortByDesc('fail')->values()->all(),
+            'ok' => $ok,
+            'fail' => $fail,
+            'pct' => $ok + $fail > 0 ? (int) round($ok / ($ok + $fail) * 100) : null,
+        ];
+    }
+
+    private function risks(Collection $modules): array
+    {
+        $sources = [
+            'Ergonomía REBA' => 'rebaMeasurements',
+            'Ergonomía ROSA' => 'rosaMeasurements',
+            'Carga de fuego (actividad)' => 'fireActivityMeasurements',
+            'Carga de fuego (peso)' => 'fireWeightMeasurements',
+        ];
+
+        $rows = [];
+        foreach ($sources as $name => $relation) {
+            foreach ($modules->flatMap(fn ($m) => $m->$relation)->whereNotNull('risk_level')->countBy('risk_level') as $level => $count) {
+                $key = mb_strtolower((string) $level);
+                $severity = str_contains($key, 'alto') ? 'bad' : (str_contains($key, 'medio') ? 'warn' : 'good');
+                $rows[] = ['name' => $name, 'level' => $level, 'count' => $count, 'severity' => $severity];
             }
         }
 
-        $activeModules = MeasurementModule::select('created_at', 'points_completed', 'points_total')->get();
+        return collect($rows)->sortBy(fn ($r) => ['bad' => 0, 'warn' => 1, 'good' => 2][$r['severity']])->values()->all();
+    }
 
-        $buildRange = function (int $buckets, string $mode) use ($now, $allDates, $activeModules) {
-            $labels = [];
-            $measCounts = [];
-            $cumPct = [];
+    private function equipment(Carbon $today): array
+    {
+        $counts = ['vigente' => 0, 'por_vencer' => 0, 'vencido' => 0, 'sin_calibrar' => 0];
+        $priority = ['vencido' => 0, 'por_vencer' => 1, 'sin_calibrar' => 2, 'vigente' => 3];
 
-            for ($i = $buckets - 1; $i >= 0; $i--) {
-                if ($mode === '24H') {
-                    $start = $now->copy()->subHours(($i + 1) * 4);
-                    $end = $now->copy()->subHours($i * 4);
-                    $labels[] = $end->format('H:00');
-                } elseif ($mode === '7D') {
-                    $start = $now->copy()->subDays($i)->startOfDay();
-                    $end = $now->copy()->subDays($i)->endOfDay();
-                    $labels[] = $start->locale('es')->isoFormat('DD MMM');
-                } elseif ($mode === '30D') {
-                    $start = $now->copy()->subDays(($i + 1) * 5)->startOfDay();
-                    $end = $now->copy()->subDays($i * 5)->endOfDay();
-                    $labels[] = $end->locale('es')->isoFormat('DD MMM');
-                } else {
-                    $start = $now->copy()->subMonths($i * 2 + 1)->startOfMonth();
-                    $end = $now->copy()->subMonths($i * 2)->endOfMonth();
-                    $labels[] = ucfirst($end->locale('es')->isoFormat('MMM'));
-                }
-
-                $cnt = $allDates->filter(function ($dt) use ($start, $end) {
-                    if (!$dt) {
-                        return false;
-                    }
-                    $c = Carbon::parse($dt);
-                    return $c->betweenIncluded($start, $end);
-                })->count();
-
-                $measCounts[] = $cnt;
-                $totalT = (int) $activeModules->where('created_at', '<=', $end)->sum('points_total');
-                $totalC = (int) $activeModules->where('created_at', '<=', $end)->sum('points_completed');
-                $cumPct[] = $totalT > 0 ? min(100, (int) round(($totalC / $totalT) * 100)) : 0;
-            }
+        $items = Equipment::orderBy('name')->get()->map(function ($eq) use ($today, &$counts) {
+            $state = $eq->evaluateCalibration($today);
+            $counts[$state['status']]++;
 
             return [
-                'labels' => $labels,
-                'measurements' => $measCounts,
-                'progress_pct' => $cumPct,
+                'name' => $eq->name,
+                'detail' => trim($eq->brand . ' ' . $eq->model),
+                'status' => $state['status'],
+                'label' => $state['label'],
+                'next' => $state['next_date_formatted'],
             ];
-        };
+        });
 
         return [
-            '24H' => $buildRange(6, '24H'),
-            '7D' => $buildRange(7, '7D'),
-            '30D' => $buildRange(6, '30D'),
-            '1A' => $buildRange(6, '1A'),
+            'total' => $items->count(),
+            'counts' => $counts,
+            'items' => $items->sortBy(fn ($i) => $priority[$i['status']])->take(6)->values()->all(),
         ];
+    }
+
+    private function monthlyActivity(Collection $records, Carbon $now): array
+    {
+        $byMonth = $records->filter(fn ($r) => $r->created_at)->countBy(fn ($r) => $r->created_at->format('Y-m'));
+
+        $months = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $month = $now->copy()->startOfMonth()->subMonths($i);
+            $months[] = [
+                'label' => ucfirst($month->locale('es')->isoFormat('MMM')),
+                'full' => ucfirst($month->locale('es')->isoFormat('MMMM YYYY')),
+                'count' => (int) ($byMonth[$month->format('Y-m')] ?? 0),
+            ];
+        }
+
+        return ['months' => $months, 'max' => max(1, ...array_column($months, 'count'))];
     }
 }
