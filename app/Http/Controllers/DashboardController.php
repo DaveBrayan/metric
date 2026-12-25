@@ -49,9 +49,7 @@ class DashboardController extends Controller
             ->whereIn('project_id', $projectModels->pluck('id'))
             ->get();
 
-        $modules = $moduleModels->map(fn ($m) => $this->moduleRow($m, $projectModels))
-            ->sortBy([['pct', 'desc'], ['records', 'desc'], ['name', 'asc']])
-            ->values();
+        $modules = $moduleModels->map(fn ($m) => $this->moduleProgress($m));
 
         $records = $moduleModels->flatMap(
             fn ($m) => collect(self::MEASUREMENT_RELATIONS)->flatMap(fn ($rel) => $m->$rel)
@@ -69,65 +67,56 @@ class DashboardController extends Controller
             'projects_done' => $projectModels->where('status', 'Completado')->count(),
             'modules' => $modules->count(),
             'modules_done' => $modules->where('state', 'done')->count(),
-            'modules_active' => $modules->where('state', 'active')->count(),
-            'modules_idle' => $modules->where('state', 'idle')->count(),
             'records' => $records->count(),
             'records_30d' => $records->filter(fn ($r) => $r->created_at && $r->created_at->gte($now->copy()->subDays(30)))->count(),
-            'last_record' => $records->max('created_at'),
         ];
 
         $compliance = $this->compliance($moduleModels);
         $equipment = $this->equipment($now->copy()->startOfDay());
         $activity = $this->monthlyActivity($records, $now);
         $risks = $this->risks($moduleModels);
-        $projects = $projectModels->map(fn ($p) => $this->projectRow($p, $now));
+        $alerts = $this->alerts($summary, $compliance, $risks, $equipment);
 
         return view('dashboard', compact(
-            'companies', 'companyId', 'summary', 'modules', 'projects',
-            'compliance', 'equipment', 'activity', 'risks', 'now'
+            'companies', 'companyId', 'summary', 'compliance', 'activity', 'alerts', 'now'
         ));
     }
 
-    private function moduleRow(MeasurementModule $module, Collection $projects): array
+    private function moduleProgress(MeasurementModule $module): array
     {
         $total = max(0, (int) $module->points_total);
         $done = max(0, (int) $module->points_completed);
         $done = $total > 0 ? min($done, $total) : $done;
-        $records = collect(self::MEASUREMENT_RELATIONS)->sum(fn ($rel) => $module->$rel->count());
 
         return [
-            'name' => $module->name,
-            'project' => $projects->firstWhere('id', $module->project_id)?->name,
-            'project_id' => $module->project_id,
             'total' => $total,
             'done' => $done,
-            'pct' => $total > 0 ? (int) round($done / $total * 100) : 0,
-            'records' => $records,
             'state' => $total > 0 && $done >= $total ? 'done' : ($done > 0 ? 'active' : 'idle'),
         ];
     }
 
-    private function projectRow(Project $project, Carbon $now): array
+    /** Solo lo que necesita una decisión; lo que está en cero no se muestra. */
+    private function alerts(array $summary, array $compliance, array $risks, array $equipment): array
     {
-        $total = (int) $project->modules->sum('points_total');
-        $done = (int) $project->modules->sum(
-            fn ($m) => (int) $m->points_total > 0 ? min((int) $m->points_completed, (int) $m->points_total) : (int) $m->points_completed
-        );
-        $start = $project->start_date ? Carbon::parse($project->start_date) : null;
+        $high = collect($risks)->where('severity', 'bad');
+        $counts = $equipment['counts'];
+        $projects = route('projects.index');
+        $equipments = route('equipment.index');
 
-        return [
-            'id' => $project->id,
-            'name' => $project->name,
-            'code' => $project->code,
-            'client' => $project->company?->name ?? 'Sin empresa',
-            'status' => $project->status,
-            'total' => $total,
-            'done' => $done,
-            'pct' => $total > 0 ? (int) min(100, round($done / $total * 100)) : 0,
-            'modules' => $project->modules->count(),
-            'start' => $start?->format('d/m/Y'),
-            'days' => $start ? max(0, (int) $start->diffInDays($now)) : null,
+        $alerts = [
+            ['bad', $compliance['fail'], 'Resultados fuera de norma', collect($compliance['rows'])->where('fail', '>', 0)->pluck('name')->implode(', '), $projects],
+            ['bad', $high->sum('count'), 'Evaluaciones con riesgo alto', $high->pluck('name')->unique()->implode(', '), $projects],
+            ['bad', $counts['vencido'], 'Equipos con calibración vencida', 'Recalibrar antes de usar en campo', $equipments],
+            ['warn', $counts['por_vencer'], 'Calibraciones por vencer', 'En los próximos 30 días', $equipments],
+            ['warn', $counts['sin_calibrar'], 'Equipos sin calibración registrada', 'De ' . $equipment['total'] . ' equipos en inventario', $equipments],
+            ['warn', $summary['records_30d'] === 0 ? $summary['pending'] : 0, 'Puntos pendientes sin actividad', 'No hay mediciones en los últimos 30 días', $projects],
         ];
+
+        return collect($alerts)
+            ->filter(fn ($a) => $a[1] > 0)
+            ->map(fn ($a) => array_combine(['severity', 'count', 'title', 'detail', 'url'], $a))
+            ->values()
+            ->all();
     }
 
     /** Resultados frente a norma, solo en los módulos que guardan un veredicto. */
@@ -198,25 +187,15 @@ class DashboardController extends Controller
     private function equipment(Carbon $today): array
     {
         $counts = ['vigente' => 0, 'por_vencer' => 0, 'vencido' => 0, 'sin_calibrar' => 0];
-        $priority = ['vencido' => 0, 'por_vencer' => 1, 'sin_calibrar' => 2, 'vigente' => 3];
 
-        $items = Equipment::orderBy('name')->get()->map(function ($eq) use ($today, &$counts) {
-            $state = $eq->evaluateCalibration($today);
-            $counts[$state['status']]++;
-
-            return [
-                'name' => $eq->name,
-                'detail' => trim($eq->brand . ' ' . $eq->model),
-                'status' => $state['status'],
-                'label' => $state['label'],
-                'next' => $state['next_date_formatted'],
-            ];
-        });
+        $items = Equipment::get();
+        foreach ($items as $eq) {
+            $counts[$eq->evaluateCalibration($today)['status']]++;
+        }
 
         return [
             'total' => $items->count(),
             'counts' => $counts,
-            'items' => $items->sortBy(fn ($i) => $priority[$i['status']])->take(6)->values()->all(),
         ];
     }
 

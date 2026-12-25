@@ -1,4 +1,4 @@
-/** METRIC_V2 — Dashboard: conteo animado y filtro de módulos */
+/** METRIC_V2 — Dashboard: conteo animado de cifras */
 (function () {
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         document.querySelectorAll('.dx [data-count]').forEach((el) => {
@@ -14,15 +14,4 @@
             requestAnimationFrame(step);
         });
     }
-
-    const tabs = document.querySelectorAll('.dx-tabs button');
-    tabs.forEach((tab) => tab.addEventListener('click', () => {
-        tabs.forEach((other) => other.classList.toggle('is-on', other === tab));
-        let visible = 0;
-        document.querySelectorAll('.dx-modules li').forEach((item) => {
-            item.hidden = tab.dataset.filter !== 'all' && item.dataset.state !== tab.dataset.filter;
-            if (!item.hidden) visible++;
-        });
-        document.getElementById('dxNoModules').hidden = visible > 0;
-    }));
 })();
