@@ -85,6 +85,88 @@
         </article>
     </section>
 
+    {{-- Proyectos: responsable, personal, módulos y avance --}}
+    <section class="dx-projects">
+        @foreach($projects as $project)
+            <a class="dx-card dx-project dx-in" href="{{ route('modules.index', ['project_id' => $project['id']]) }}">
+                <header class="dx-head">
+                    <div>
+                        <h2>{{ $project['name'] }}</h2>
+                        <span class="dx-muted">{{ $project['client'] }} · {{ $project['code'] }}@if($project['start']) · inicio {{ $project['start'] }} ({{ $project['days'] }} días)@endif</span>
+                    </div>
+                    <span class="dx-tag is-mute">{{ $project['status'] }}</span>
+                </header>
+                <div class="dx-progress">
+                    <strong>{{ $project['pct'] }}%</strong>
+                    <span class="dx-track"><i style="width: {{ $project['pct'] }}%"></i></span>
+                    <span class="dx-muted">{{ $project['done'] }} / {{ $project['total'] }} puntos</span>
+                </div>
+                <dl class="dx-facts">
+                    <div><dt>Responsable</dt><dd>{{ $project['manager'] }}</dd></div>
+                    <div><dt>Personal de campo</dt><dd>{{ implode(', ', $project['staff']) ?: 'Sin asignar' }}</dd></div>
+                    <div><dt>Módulos terminados</dt><dd>{{ $project['modules_done'] }} de {{ $project['modules'] }}</dd></div>
+                    <div><dt>Equipos asignados</dt><dd>{{ $project['equipment'] }}</dd></div>
+                </dl>
+            </a>
+        @endforeach
+    </section>
+
+    {{-- Gráficos de distribución --}}
+    <div class="dx-grid is-three">
+        @php
+            $donuts = [
+                ['Módulos por estado', 'módulos', [['Terminados', $states['done'], '#4d7c0f'], ['En progreso', $states['active'], '#0e9fc2'], ['Sin iniciar', $states['idle'], '#cbd5e1']]],
+                ['Calibración de equipos', 'equipos', [['Vigentes', $equipment['counts']['vigente'], '#4d7c0f'], ['Por vencer', $equipment['counts']['por_vencer'], '#d97706'], ['Vencidos', $equipment['counts']['vencido'], '#be123c'], ['Sin calibrar', $equipment['counts']['sin_calibrar'], '#cbd5e1']]],
+                ['Resultados frente a norma', 'resultados', [['Cumplen', $compliance['ok'], '#4d7c0f'], ['Exceden', $compliance['fail'], '#be123c']]],
+            ];
+        @endphp
+        @foreach($donuts as [$title, $unit, $slices])
+            @php
+                $sum = array_sum(array_column($slices, 1));
+                $from = 0;
+                $stops = [];
+                foreach ($slices as [, $value, $color]) {
+                    if ($value > 0) {
+                        $to = $from + $value / $sum * 100;
+                        $stops[] = "$color {$from}% {$to}%";
+                        $from = $to;
+                    }
+                }
+            @endphp
+            <section class="dx-card dx-in">
+                <header class="dx-head"><h2>{{ $title }}</h2></header>
+                <div class="dx-donut-wrap">
+                    <div class="dx-donut" style="background: conic-gradient({{ implode(', ', $stops) ?: '#e8eef5 0 100%' }})">
+                        <div><strong>{{ $sum }}</strong><span>{{ $unit }}</span></div>
+                    </div>
+                    <ul class="dx-legend">
+                        @foreach($slices as [$label, $value, $color])
+                            <li><i style="background: {{ $color }}"></i>{{ $label }}<b>{{ $value }}</b></li>
+                        @endforeach
+                    </ul>
+                </div>
+            </section>
+        @endforeach
+    </div>
+
+    {{-- Personal --}}
+    <section class="dx-card dx-in">
+        <header class="dx-head">
+            <h2>Rendimiento del personal</h2>
+            <span class="dx-muted">{{ $personnel['managers'] }} responsable(s) · {{ $personnel['assigned'] }} de {{ $personnel['staff'] }} técnicos asignados · {{ $personnel['equipment_used'] }} equipos en uso</span>
+        </header>
+        @forelse($team as $member)
+            <div class="dx-member">
+                <span>{{ $member['name'] }}<small>{{ $member['position'] }}</small></span>
+                <span>{{ $member['modules_done'] }} de {{ $member['modules'] }} módulos</span>
+                <span class="dx-track"><i style="width: {{ $member['pct'] }}%"></i></span>
+                <span>{{ $member['done'] }}/{{ $member['total'] }} pts · <b>{{ $member['pct'] }}%</b></span>
+            </div>
+        @empty
+            <p class="dx-empty">No hay personal asignado a módulos.</p>
+        @endforelse
+    </section>
+
     <div class="dx-grid">
         {{-- Alertas --}}
         <section class="dx-card dx-in" style="--d:5">

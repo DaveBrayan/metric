@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Equipment;
 use App\Models\MeasurementModule;
 use App\Models\Project;
+use App\Models\Staff;
 use App\Services\SystemSetting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -31,7 +32,7 @@ class DashboardController extends Controller
         $companies = Company::orderBy('name')->get(['id', 'name']);
         $companyId = $companies->firstWhere('id', (int) $request->query('empresa'))?->id;
 
-        $projectModels = Project::with(['company', 'modules'])
+        $projectModels = Project::with(['company', 'manager', 'modules'])
             ->when($companyId, fn ($q) => $q->where('company_id', $companyId))
             ->orderByDesc('id')
             ->get();
@@ -77,7 +78,23 @@ class DashboardController extends Controller
         $risks = $this->risks($moduleModels);
         $alerts = $this->alerts($summary, $compliance, $risks, $equipment);
 
+        $staff = Staff::all()->keyBy('id');
+        $projects = $projectModels->map(fn ($p) => $this->projectCard($p, $staff, $now));
+        $team = $this->team($moduleModels, $staff);
+        $personnel = [
+            'staff' => $staff->count(),
+            'assigned' => count($team),
+            'managers' => $projectModels->pluck('manager_id')->filter()->unique()->count(),
+            'equipment_used' => $moduleModels->pluck('equipment_id')->filter()->unique()->count(),
+        ];
+        $states = [
+            'done' => $summary['modules_done'],
+            'active' => $modules->where('state', 'active')->count(),
+            'idle' => $modules->where('state', 'idle')->count(),
+        ];
+
         return view('dashboard', compact(
+            'projects', 'team', 'personnel', 'states', 'equipment',
             'companies', 'companyId', 'summary', 'compliance', 'activity', 'alerts', 'now'
         ));
     }
@@ -93,6 +110,62 @@ class DashboardController extends Controller
             'done' => $done,
             'state' => $total > 0 && $done >= $total ? 'done' : ($done > 0 ? 'active' : 'idle'),
         ];
+    }
+
+    private function staffIds(MeasurementModule $module): array
+    {
+        $ids = $module->field_staff_ids ?: [$module->field_staff_id];
+
+        return array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
+    }
+
+    private function projectCard(Project $project, Collection $staff, Carbon $now): array
+    {
+        $modules = $project->modules->map(fn ($m) => $this->moduleProgress($m));
+        $total = $modules->sum('total');
+        $done = $modules->sum('done');
+        $start = $project->start_date ? Carbon::parse($project->start_date) : null;
+
+        return [
+            'id' => $project->id,
+            'name' => $project->name,
+            'code' => $project->code,
+            'client' => $project->company?->name ?? 'Sin empresa',
+            'status' => $project->status,
+            'manager' => $project->manager?->name ?? 'Sin asignar',
+            'staff' => $project->modules->flatMap(fn ($m) => $this->staffIds($m))->unique()
+                ->map(fn ($id) => $staff->get($id)?->full_name)->filter()->values()->all(),
+            'modules' => $modules->count(),
+            'modules_done' => $modules->where('state', 'done')->count(),
+            'equipment' => $project->modules->pluck('equipment_id')->filter()->unique()->count(),
+            'total' => $total,
+            'done' => $done,
+            'pct' => $total > 0 ? (int) round($done / $total * 100) : 0,
+            'start' => $start?->format('d/m/Y'),
+            'days' => $start ? max(0, (int) $start->diffInDays($now)) : null,
+        ];
+    }
+
+    /** Carga y avance de cada técnico según los módulos que tiene asignados. */
+    private function team(Collection $modules, Collection $staff): array
+    {
+        $rows = [];
+        foreach ($modules as $module) {
+            $progress = $this->moduleProgress($module);
+            foreach ($this->staffIds($module) as $id) {
+                if (!$staff->has($id)) {
+                    continue;
+                }
+                $rows[$id] ??= ['name' => $staff[$id]->full_name, 'position' => $staff[$id]->position, 'modules' => 0, 'modules_done' => 0, 'total' => 0, 'done' => 0];
+                $rows[$id]['modules']++;
+                $rows[$id]['modules_done'] += $progress['state'] === 'done' ? 1 : 0;
+                $rows[$id]['total'] += $progress['total'];
+                $rows[$id]['done'] += $progress['done'];
+            }
+        }
+
+        return collect($rows)->map(fn ($r) => $r + ['pct' => $r['total'] > 0 ? (int) round($r['done'] / $r['total'] * 100) : 0])
+            ->sortByDesc('modules')->values()->all();
     }
 
     /** Solo lo que necesita una decisión; lo que está en cero no se muestra. */
