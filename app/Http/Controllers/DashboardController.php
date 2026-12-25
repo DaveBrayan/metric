@@ -46,7 +46,7 @@ class DashboardController extends Controller
             }
         }
 
-        $moduleModels = MeasurementModule::with(self::MEASUREMENT_RELATIONS)
+        $moduleModels = MeasurementModule::with(array_merge(['project'], self::MEASUREMENT_RELATIONS))
             ->whereIn('project_id', $projectModels->pluck('id'))
             ->get();
 
@@ -68,6 +68,7 @@ class DashboardController extends Controller
             'projects_done' => $projectModels->where('status', 'Completado')->count(),
             'modules' => $modules->count(),
             'modules_done' => $modules->where('state', 'done')->count(),
+            'modules_active' => $modules->where('state', 'active')->count(),
             'records' => $records->count(),
             'records_30d' => $records->filter(fn ($r) => $r->created_at && $r->created_at->gte($now->copy()->subDays(30)))->count(),
         ];
@@ -76,7 +77,10 @@ class DashboardController extends Controller
         $equipment = $this->equipment($now->copy()->startOfDay());
         $activity = $this->monthlyActivity($records, $now);
         $risks = $this->risks($moduleModels);
+        $riskSummary = $this->riskSummary($risks);
         $alerts = $this->alerts($summary, $compliance, $risks, $equipment);
+        $moduleBreakdown = $this->moduleBreakdown($moduleModels);
+        $recentActivity = $this->recentActivity($moduleModels, $now);
 
         $staff = Staff::all()->keyBy('id');
         $recentProjects = $moduleModels->filter(
@@ -84,6 +88,7 @@ class DashboardController extends Controller
                 fn ($rel) => $m->$rel->contains(fn ($r) => $r->created_at && $r->created_at->gte($now->copy()->subDays(30)))
             )
         )->pluck('project_id')->unique();
+
         $projects = $projectModels->map(fn ($p) => $this->projectCard($p, $now, $recentProjects->contains($p->id)));
         $team = $this->team($moduleModels, $staff);
         $personnel = [
@@ -98,9 +103,26 @@ class DashboardController extends Controller
             'idle' => $modules->where('state', 'idle')->count(),
         ];
 
+        $chartData = [
+            'monthly' => $activity['months'],
+            'cumulative' => $activity['cumulative'],
+            'complianceTotal' => [
+                'ok' => $compliance['ok'],
+                'fail' => $compliance['fail'],
+                'pct' => $compliance['pct'],
+            ],
+            'complianceByModule' => $compliance['rows'],
+            'equipment' => $equipment['counts'],
+            'states' => $states,
+            'risks' => $riskSummary,
+            'moduleBreakdown' => $moduleBreakdown,
+        ];
+
         return view('dashboard', compact(
             'projects', 'team', 'personnel', 'states', 'equipment',
-            'companies', 'companyId', 'summary', 'compliance', 'activity', 'alerts', 'now'
+            'companies', 'companyId', 'summary', 'compliance', 'activity',
+            'riskSummary', 'alerts', 'moduleBreakdown', 'recentActivity',
+            'chartData', 'now'
         ));
     }
 
@@ -145,7 +167,9 @@ class DashboardController extends Controller
             'manager' => $project->manager?->name ?? 'Sin responsable',
             'modules' => $modules->count(),
             'modules_done' => $modules->where('state', 'done')->count(),
-            'pct' => $pct,
+            'done' => $done,
+            'total' => $total,
+            'pct' => min(100, $pct),
             'signal' => $signal,
             'tone' => $tone,
             'start' => $project->start_date ? Carbon::parse($project->start_date)->format('d/m/Y') : null,
@@ -162,7 +186,18 @@ class DashboardController extends Controller
                 if (!$staff->has($id)) {
                     continue;
                 }
-                $rows[$id] ??= ['name' => $staff[$id]->full_name, 'position' => $staff[$id]->position, 'modules' => 0, 'modules_done' => 0, 'total' => 0, 'done' => 0];
+                $name = $staff[$id]->full_name ?: $staff[$id]->name;
+                $parts = preg_split('/\s+/', trim((string) $name));
+                $initials = strtoupper(substr($parts[0] ?? 'T', 0, 1) . substr($parts[1] ?? '', 0, 1));
+                $rows[$id] ??= [
+                    'name' => $name,
+                    'initials' => $initials,
+                    'position' => $staff[$id]->position ?: 'Técnico de Campo',
+                    'modules' => 0,
+                    'modules_done' => 0,
+                    'total' => 0,
+                    'done' => 0,
+                ];
                 $rows[$id]['modules']++;
                 $rows[$id]['modules_done'] += $progress['state'] === 'done' ? 1 : 0;
                 $rows[$id]['total'] += $progress['total'];
@@ -170,8 +205,9 @@ class DashboardController extends Controller
             }
         }
 
-        return collect($rows)->map(fn ($r) => $r + ['pct' => $r['total'] > 0 ? (int) round($r['done'] / $r['total'] * 100) : 0])
-            ->sortByDesc('modules')->values()->all();
+        return collect($rows)->map(fn ($r) => $r + [
+            'pct' => $r['total'] > 0 ? min(100, (int) round($r['done'] / $r['total'] * 100)) : 0,
+        ])->sortByDesc('modules')->values()->all();
     }
 
     /** Solo lo que necesita una decisión; lo que está en cero no se muestra. */
@@ -238,7 +274,7 @@ class DashboardController extends Controller
             'rows' => collect($rows)->sortByDesc('fail')->values()->all(),
             'ok' => $ok,
             'fail' => $fail,
-            'pct' => $ok + $fail > 0 ? (int) round($ok / ($ok + $fail) * 100) : null,
+            'pct' => $ok + $fail > 0 ? round($ok / ($ok + $fail) * 100, 1) : null,
         ];
     }
 
@@ -247,8 +283,8 @@ class DashboardController extends Controller
         $sources = [
             'Ergonomía REBA' => 'rebaMeasurements',
             'Ergonomía ROSA' => 'rosaMeasurements',
-            'Carga de fuego (actividad)' => 'fireActivityMeasurements',
-            'Carga de fuego (peso)' => 'fireWeightMeasurements',
+            'Carga de fuego' => 'fireWeightMeasurements',
+            'Carga de fuego (hist.)' => 'fireActivityMeasurements',
         ];
 
         $rows = [];
@@ -261,6 +297,109 @@ class DashboardController extends Controller
         }
 
         return collect($rows)->sortBy(fn ($r) => ['bad' => 0, 'warn' => 1, 'good' => 2][$r['severity']])->values()->all();
+    }
+
+    private function riskSummary(array $risks): array
+    {
+        $out = ['alto' => 0, 'medio' => 0, 'bajo' => 0];
+        foreach ($risks as $r) {
+            if ($r['severity'] === 'bad') {
+                $out['alto'] += $r['count'];
+            } elseif ($r['severity'] === 'warn') {
+                $out['medio'] += $r['count'];
+            } else {
+                $out['bajo'] += $r['count'];
+            }
+        }
+        return $out;
+    }
+
+    private function moduleBreakdown(Collection $modules): array
+    {
+        $map = [
+            'Iluminación' => ['illuminationMeasurements', '#f59e0b'],
+            'Ventilación' => ['ventilationMeasurements', '#06b6d4'],
+            'Ruido ocup.' => ['noiseMeasurements', '#3b82f6'],
+            'Dosimetría' => ['dosimetryMeasurements', '#6366f1'],
+            'Ruido amb.' => ['ruidoAmbientalMeasurements', '#0ea5e9'],
+            'Calor (TGBH)' => ['heatStressMeasurements', '#ef4444'],
+            'Frío (IREQ)' => ['coldStressMeasurements', '#0284c7'],
+            'Ergonomía REBA' => ['rebaMeasurements', '#8b5cf6'],
+            'Ergonomía ROSA' => ['rosaMeasurements', '#ec4899'],
+            'Carga de Fuego' => ['fireWeightMeasurements', '#ea580c'],
+            'Opacidad' => ['opacityMeasurements', '#64748b'],
+            'Gases' => ['gasMeasurements', '#10b981'],
+            'Partículas' => ['particulasMeasurements', '#14b8a6'],
+            'Vibraciones' => ['vibracionMeasurements', '#a855f7'],
+            'Químicos' => ['contaminantesQuimicosMeasurements', '#0d9488'],
+            'Insp. Foto' => ['photographicInspections', '#0284c7'],
+        ];
+
+        $rows = [];
+        foreach ($map as $label => [$rel, $color]) {
+            $count = $modules->sum(fn ($m) => $m->$rel->count());
+            if ($rel === 'fireWeightMeasurements') {
+                $count += $modules->sum(fn ($m) => $m->fireActivityMeasurements->count());
+            }
+            if ($count > 0) {
+                $rows[] = ['label' => $label, 'count' => $count, 'color' => $color];
+            }
+        }
+
+        return collect($rows)->sortByDesc('count')->values()->take(8)->all();
+    }
+
+    private function recentActivity(Collection $modules, Carbon $now): array
+    {
+        $relColors = [
+            'illuminationMeasurements' => ['Iluminación', '#f59e0b'],
+            'ventilationMeasurements' => ['Ventilación', '#06b6d4'],
+            'dosimetryMeasurements' => ['Dosimetría', '#6366f1'],
+            'noiseMeasurements' => ['Ruido ocup.', '#3b82f6'],
+            'ruidoAmbientalMeasurements' => ['Ruido amb.', '#0ea5e9'],
+            'opacityMeasurements' => ['Opacidad', '#64748b'],
+            'coldStressMeasurements' => ['Estrés frío', '#0284c7'],
+            'heatStressMeasurements' => ['Estrés calor', '#ef4444'],
+            'rebaMeasurements' => ['REBA', '#8b5cf6'],
+            'rosaMeasurements' => ['ROSA', '#ec4899'],
+            'fireActivityMeasurements' => ['Carga fuego', '#ea580c'],
+            'fireWeightMeasurements' => ['Carga fuego', '#ea580c'],
+            'gasMeasurements' => ['Gases', '#10b981'],
+            'photographicInspections' => ['Insp. foto', '#0284c7'],
+            'particulasMeasurements' => ['Partículas', '#14b8a6'],
+            'particulasAmbientalesMeasurements' => ['Part. amb.', '#0891b2'],
+            'vibracionMeasurements' => ['Vibración', '#a855f7'],
+            'contaminantesQuimicosMeasurements' => ['Químicos', '#0d9488'],
+        ];
+
+        $feed = collect();
+        foreach ($modules as $mod) {
+            foreach (self::MEASUREMENT_RELATIONS as $rel) {
+                [$label, $color] = $relColors[$rel] ?? [$mod->name, '#0ea5e9'];
+                foreach ($mod->$rel as $rec) {
+                    if (!$rec->created_at) {
+                        continue;
+                    }
+                    $pointTitle = $rec->sector_name
+                        ?? $rec->puesto_trabajo
+                        ?? $rec->workstation
+                        ?? $rec->area
+                        ?? $rec->measurement_point
+                        ?? ('Registro #' . $rec->id);
+                    $feed->push([
+                        'module' => $label,
+                        'color' => $color,
+                        'title' => (string) $pointTitle,
+                        'project' => $mod->project?->name ?? 'Proyecto',
+                        'time' => $rec->created_at->copy()->setTimezone($now->timezone),
+                        'ago' => $rec->created_at->copy()->locale('es')->diffForHumans($now),
+                        'url' => route('modules.index', ['project_id' => $mod->project_id]),
+                    ]);
+                }
+            }
+        }
+
+        return $feed->sortByDesc('time')->take(7)->values()->all();
     }
 
     private function equipment(Carbon $today): array
@@ -283,15 +422,24 @@ class DashboardController extends Controller
         $byMonth = $records->filter(fn ($r) => $r->created_at)->countBy(fn ($r) => $r->created_at->format('Y-m'));
 
         $months = [];
+        $cumulative = [];
+        $running = 0;
         for ($i = 5; $i >= 0; $i--) {
             $month = $now->copy()->startOfMonth()->subMonths($i);
+            $count = (int) ($byMonth[$month->format('Y-m')] ?? 0);
+            $running += $count;
             $months[] = [
                 'label' => ucfirst($month->locale('es')->isoFormat('MMM')),
                 'full' => ucfirst($month->locale('es')->isoFormat('MMMM YYYY')),
-                'count' => (int) ($byMonth[$month->format('Y-m')] ?? 0),
+                'count' => $count,
             ];
+            $cumulative[] = $running;
         }
 
-        return ['months' => $months, 'max' => max(1, ...array_column($months, 'count'))];
+        return [
+            'months' => $months,
+            'cumulative' => $cumulative,
+            'max' => max(1, ...array_column($months, 'count')),
+        ];
     }
 }
