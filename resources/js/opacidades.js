@@ -690,26 +690,22 @@ window.openCreateMeasurementModal = function () {
         modalPhotoIndex.create = 0;
         window.renderPhotoSlider('create');
 
-        const defaultEasting = 218468.0;
-        const defaultNorthing = 7627234.0;
-        const defaultZone = '19K';
         const eInput = document.getElementById('create_utm_easting');
-        const nInput = document.getElementById('create_utm_northing');
-        const zInput = document.getElementById('create_utm_zone');
-        if (eInput) eInput.value = defaultEasting.toFixed(1);
-        if (nInput) nInput.value = defaultNorthing.toFixed(1);
-        if (zInput) zInput.value = defaultZone;
+    const nInput = document.getElementById('create_utm_northing');
+    const zInput = document.getElementById('create_utm_zone');
+    if (eInput) eInput.value = '';
+    if (nInput) nInput.value = '';
+    if (zInput) zInput.value = '';
 
-        const pos = utmToLatLng(defaultEasting, defaultNorthing, defaultZone);
-        const formatted = `E: ${defaultEasting.toFixed(1)}, N: ${defaultNorthing.toFixed(1)}, Z: ${defaultZone}`;
-        const disp = document.getElementById('create_utm_display');
-        if (disp) disp.textContent = formatted;
-        const locInput = document.getElementById('create_location_description');
-        if (locInput) locInput.value = formatted;
-        const latInput = document.getElementById('create_latitude');
-        const lngInput = document.getElementById('create_longitude');
-        if (latInput) latInput.value = pos.lat.toFixed(7);
-        if (lngInput) lngInput.value = pos.lng.toFixed(7);
+    const pos = { lat: -16.5000, lng: -68.1500 };
+    const disp = document.getElementById('create_utm_display');
+    if (disp) disp.textContent = 'E: —, N: —, Z: —';
+    const locInput = document.getElementById('create_location_description');
+    if (locInput) locInput.value = '';
+    const latInput = document.getElementById('create_latitude');
+    const lngInput = document.getElementById('create_longitude');
+    if (latInput) latInput.value = '';
+    if (lngInput) lngInput.value = '';
 
         window.recalcOpacidad('create');
 

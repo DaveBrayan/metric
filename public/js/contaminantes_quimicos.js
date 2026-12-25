@@ -617,7 +617,7 @@ function openViewMeasurementModal(item) {
     let lng = (item.longitude !== null && item.longitude !== '') ? parseFloat(item.longitude) : NaN;
     let easting = item.utm_easting || 592450.0;
     let northing = item.utm_northing || 8175320.0;
-    let zone = item.utm_zone || '19K';
+    let zone = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "";
 
     const eInput = document.getElementById('edit_utm_easting');
     const nInput = document.getElementById('edit_utm_northing');

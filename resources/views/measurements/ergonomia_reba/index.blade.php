@@ -101,13 +101,14 @@
             const firstMeas = (window.ALL_MEASUREMENTS_DATA && window.ALL_MEASUREMENTS_DATA.length > 0) ? window.ALL_MEASUREMENTS_DATA[0] : null;
             const puesto = firstMeas ? (firstMeas.puesto_trabajo || 'Puesto de Trabajo Operativo') : 'Operario de Producción';
             const area = firstMeas ? (firstMeas.area_sector || 'Producción') : 'Producción';
-            const scoreFinal = firstMeas ? (firstMeas.score_final || 5) : 5;
-            const scoreA = firstMeas ? (firstMeas.score_a || 4) : 4;
-            const scoreB = firstMeas ? (firstMeas.score_b || 4) : 4;
-            const scoreC = firstMeas ? (firstMeas.score_c || 4) : 4;
-            const scoreActividad = firstMeas ? (firstMeas.score_actividad || 1) : 1;
-            const riskLevel = firstMeas ? (firstMeas.risk_level || 'Medio') : 'Medio';
-            const actionLevel = firstMeas ? (firstMeas.action_level || 'Es necesaria la acción') : 'Es necesaria la acción';
+            const scoreFinal = firstMeas ? (Number(firstMeas.score_final) || (firstMeas.score_c ? (Number(firstMeas.score_c) + Number(firstMeas.score_actividad || 0)) : 5)) : 5;
+            const scoreA = firstMeas ? (Number(firstMeas.score_a) || 4) : 4;
+            const scoreB = firstMeas ? (Number(firstMeas.score_b) || 4) : 4;
+            const scoreC = firstMeas ? (Number(firstMeas.score_c) || 4) : 4;
+            const scoreActividad = firstMeas ? (firstMeas.score_actividad ?? 0) : 1;
+            const riskFromScore = typeof window.getRebaRiskInfo === 'function' ? window.getRebaRiskInfo(scoreFinal) : null;
+            const riskLevel = firstMeas ? (firstMeas.risk_level || (riskFromScore ? riskFromScore.level : 'Medio')) : 'Medio';
+            const actionLevel = firstMeas ? (firstMeas.action_level || (riskFromScore ? riskFromScore.action : 'Es necesaria la acción')) : 'Es necesaria la acción';
 
             const defaultPrompt = `Actúa como un especialista senior en Ergonomía Ocupacional y Salud en el Trabajo (SySO).
 Realiza una evaluación biomecánica y ergonómica exhaustiva del puesto de trabajo '${puesto}' (Área: ${area}), evaluado mediante el método REBA (Rapid Entire Body Assessment - NTP 601 / ISO 11226 / UNE-EN 1005-4) con los siguientes resultados normativos:

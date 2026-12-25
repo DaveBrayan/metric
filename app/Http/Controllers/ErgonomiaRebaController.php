@@ -248,10 +248,11 @@ class ErgonomiaRebaController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : date('Y-m-d', strtotime('-3 days'));
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : date('Y-m-d');
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-3 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Ergonomía REBA (NTP 601 / ISO 11226)';
 
@@ -1426,5 +1427,48 @@ Debes responder en español estructurando la respuesta EXACTAMENTE con los sigui
             'rebaScores',
             'promptsData'
         ));
+    }
+
+    /**
+     * Descarga consolidada de todas las evaluaciones REBA en Word (.doc) o vista imprimible PDF (TAREA-16).
+     */
+    public function exportConsolidated(Request $request, $id)
+    {
+        $module = MeasurementModule::with(['project.company', 'rebaMeasurements'])->findOrFail($id);
+        $project = $module->project;
+        $company = $project ? $project->company : null;
+
+        $projectRazonSocial = ($project && !empty($project->razon_social))
+            ? $project->razon_social
+            : ($company ? ($company->legal_name ?: $company->name) : 'PACHABOL');
+        $projectDireccion = ($project && !empty($project->direccion))
+            ? $project->direccion
+            : (($company && $company->address) ? $company->address : '—');
+        $installationName = $module->installation_name ?: ($project ? $project->name : 'Ergonomía REBA');
+
+        $cards = \App\Support\ModuleReportHelper::buildErgonomiaConsolidatedCards($module, 'REBA');
+        $printMode = $request->boolean('print');
+
+        $html = view('measurements.components.ergonomia-consolidated', [
+            'method' => 'REBA',
+            'module' => $module,
+            'installationName' => $installationName,
+            'projectRazonSocial' => $projectRazonSocial,
+            'projectDireccion' => $projectDireccion,
+            'cards' => $cards,
+            'printMode' => $printMode,
+            'backRoute' => route('modules.ergonomia_reba.tables', $module->id),
+            'wordDownloadUrl' => route('modules.ergonomia_reba.export_all', $module->id),
+        ])->render();
+
+        if ($printMode) {
+            return response($html);
+        }
+
+        $safeName = preg_replace('/[^A-Za-z0-9_-]/', '_', $installationName);
+        return response("\xEF\xBB\xBF" . $html, 200, [
+            'Content-Type' => 'application/msword; charset=utf-8',
+            'Content-Disposition' => "attachment; filename=\"Consolidado_REBA_{$safeName}.doc\"",
+        ]);
     }
 }

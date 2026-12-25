@@ -113,7 +113,7 @@
                             <div class="form-field-group">
                                 <label class="form-field-label">Coordenadas UTM / GPS</label>
                                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
-                                    <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" placeholder="Zona (20K)" value="20K">
+                                    <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" placeholder="Zona (20K)" value="">
                                     <input type="number" step="0.01" name="utm_easting" id="create_utm_easting" class="custom-form-input" placeholder="Este (X)">
                                     <input type="number" step="0.01" name="utm_northing" id="create_utm_northing" class="custom-form-input" placeholder="Norte (Y)">
                                 </div>

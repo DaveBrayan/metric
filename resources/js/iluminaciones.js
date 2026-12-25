@@ -1288,27 +1288,22 @@ const UPDATE_HEADER_URL = cfg.updateHeaderUrl || window.UPDATE_HEADER_URL || ('/
                 const obs = document.getElementById('create_observations');
                 if (obs) obs.value = '';
 
-                // Coordenadas UTM por defecto (E: 218468.016, N: 7627234.367, Z: 20K)
-                const defaultEasting = 218468.016;
-                const defaultNorthing = 7627234.367;
-                const defaultZone = '20K';
                 const eInput = document.getElementById('create_utm_easting');
                 const nInput = document.getElementById('create_utm_northing');
                 const zInput = document.getElementById('create_utm_zone');
-                if (eInput) eInput.value = defaultEasting.toFixed(3);
-                if (nInput) nInput.value = defaultNorthing.toFixed(3);
-                if (zInput) zInput.value = defaultZone;
+                if (eInput) eInput.value = '';
+                if (nInput) nInput.value = '';
+                if (zInput) zInput.value = '';
 
-                const pos = utmToLatLng(defaultEasting, defaultNorthing, defaultZone);
-                const formatted = `E: ${defaultEasting.toFixed(3)}, N: ${defaultNorthing.toFixed(3)}, Z: ${defaultZone}`;
+                const pos = { lat: -16.5000, lng: -68.1500 };
                 const disp = document.getElementById('create_utm_display');
-                if (disp) disp.textContent = formatted;
+                if (disp) disp.textContent = 'E: —, N: —, Z: —';
                 const locInput = document.getElementById('create_location');
-                if (locInput) locInput.value = formatted;
+                if (locInput) locInput.value = '';
                 const latInput = document.getElementById('create_latitude');
                 const lngInput = document.getElementById('create_longitude');
-                if (latInput) latInput.value = pos.lat.toFixed(7);
-                if (lngInput) lngInput.value = pos.lng.toFixed(7);
+                if (latInput) latInput.value = '';
+                if (lngInput) lngInput.value = '';
 
                 setTimeout(() => {
                     initModalMiniMap('create', pos.lat, pos.lng);

@@ -51,60 +51,27 @@ class EquipmentController extends Controller
                 default => 'pending',
             };
 
-            // Cálculo y formateo de calibración
-            $calibrationDateRaw = $item->calibration_date ? Carbon::parse($item->calibration_date)->format('Y-m-d') : null;
-            $calibrationDateFormatted = $item->calibration_date ? Carbon::parse($item->calibration_date)->format('d/m/Y') : null;
-            
-            // Próxima fecha de recalibración (calculada a 365 días)
-            $nextRecalibrationDateRaw = null;
-            $nextRecalibrationDateFormatted = null;
-            $calibrationStatus = 'sin_calibrar';
-            $calibrationStatusText = 'Sin calibrar';
-            $calibrationBadgeClass = 'calib-secondary';
-            $daysRemaining = null;
-
-            if ($item->calibration_date) {
-                $nextDate = $item->next_recalibration_date 
-                    ? Carbon::parse($item->next_recalibration_date) 
-                    : Carbon::parse($item->calibration_date)->addDays(365);
-                
-                $nextRecalibrationDateRaw = $nextDate->format('Y-m-d');
-                $nextRecalibrationDateFormatted = $nextDate->format('d/m/Y');
-
-                $daysRemaining = (int) $today->diffInDays($nextDate, false);
-
-                if ($daysRemaining < 0) {
-                    $calibrationStatus = 'vencido';
-                    $calibrationStatusText = 'Vencido';
-                    $calibrationBadgeClass = 'calib-danger';
-                } elseif ($daysRemaining <= 30) {
-                    $calibrationStatus = 'por_vencer';
-                    $calibrationStatusText = 'Por vencer';
-                    $calibrationBadgeClass = 'calib-warning';
-                } else {
-                    $calibrationStatus = 'vigente';
-                    $calibrationStatusText = 'Vigente';
-                    $calibrationBadgeClass = 'calib-success';
-                }
-            }
+            // Evaluación unificada de calibración desde el modelo Equipment
+            $cal = $item->evaluateCalibration($today);
 
             return [
                 'id' => $item->id,
                 'num' => str_pad($index + 1, 2, '0', STR_PAD_LEFT),
                 'name' => $item->name,
+                'brand' => $item->brand ?? '',
                 'model' => $item->model ?? '—',
                 'serial_number' => $item->serial_number ?? 'S/N',
                 'description' => $item->description ?? 'Sin descripción adicional',
                 'raw_description' => $item->description ?? '',
-                'calibration_date' => $calibrationDateRaw,
-                'calibration_date_formatted' => $calibrationDateFormatted,
-                'next_recalibration_date' => $nextRecalibrationDateRaw,
-                'next_recalibration_date_formatted' => $nextRecalibrationDateFormatted,
+                'calibration_date' => $cal['calibration_date_raw'],
+                'calibration_date_formatted' => $cal['calibration_date_formatted'],
+                'next_recalibration_date' => $cal['next_date_raw'],
+                'next_recalibration_date_formatted' => $cal['next_date_formatted'],
                 'recalibration_observation' => $item->recalibration_observation ?? '',
-                'calibration_status' => $calibrationStatus,
-                'calibration_status_text' => $calibrationStatusText,
-                'calibration_badge_class' => $calibrationBadgeClass,
-                'days_remaining' => $daysRemaining,
+                'calibration_status' => $cal['status'],
+                'calibration_status_text' => $cal['label'],
+                'calibration_badge_class' => $cal['badge_class'],
+                'days_remaining' => $cal['days_remaining'],
                 'calibrations_count' => $item->calibrations->count(),
                 'image' => $item->image,
                 'image_url' => $item->image ? asset($item->image) : null,

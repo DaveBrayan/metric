@@ -183,7 +183,7 @@
                 <div class="form-row-3col" style="margin-top: 10px;">
                     <div class="form-group-custom">
                         <label for="create_utm_zone">Zona UTM</label>
-                        <input type="text" id="create_utm_zone" name="utm_zone" value="19K" class="form-input-custom">
+                        <input type="text" id="create_utm_zone" name="utm_zone" value="" class="form-input-custom">
                     </div>
                     <div class="form-group-custom">
                         <label for="create_utm_easting">UTM Este (X)</label>

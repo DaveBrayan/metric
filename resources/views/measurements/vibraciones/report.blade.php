@@ -142,7 +142,10 @@
                                 <tr>
                                     <td style="font-weight: bold; border: 1px solid #000; padding: 5px 8px; background: #fafafa;">Coordenadas UTM:</td>
                                     <td colspan="2" style="border: 1px solid #000; padding: 5px 8px; text-align: center;">
-                                        {{ number_format((float)$m->utm_easting, 3, '.', '') }} E; {{ number_format((float)$m->utm_northing, 3, '.', '') }} N; {{ $m->utm_zone ?? '19K' }}
+                                        @php
+                                            $resolvedUtmZ = \App\Support\GeoUtmHelper::resolveZone($m->utm_zone ?? null, $m->latitude !== null ? (float)$m->latitude : null, $m->longitude !== null ? (float)$m->longitude : null);
+                                        @endphp
+                                        {{ $m->utm_easting !== null ? number_format((float)$m->utm_easting, 3, '.', '') . ' E' : '—' }}; {{ $m->utm_northing !== null ? number_format((float)$m->utm_northing, 3, '.', '') . ' N' : '—' }}{{ $resolvedUtmZ ? '; ' . $resolvedUtmZ : '' }}
                                     </td>
                                 </tr>
                                 <!-- Fila 5: Tipo de Monitoreo & Normativa -->

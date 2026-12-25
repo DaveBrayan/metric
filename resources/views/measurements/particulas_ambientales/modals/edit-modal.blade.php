@@ -268,7 +268,7 @@
                                     <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                                     <path d="M2 12h20" />
                                 </svg>
-                                <span id="edit_utm_display">E: —, N: —, Z: 19K</span>
+                                <span id="edit_utm_display">E: —, N: —, Z: —</span>
                             </div>
                             <input type="hidden" name="location" id="edit_location">
                             <input type="hidden" name="latitude" id="edit_latitude">

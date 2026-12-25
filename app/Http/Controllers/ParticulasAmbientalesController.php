@@ -55,10 +55,11 @@ class ParticulasAmbientalesController extends Controller
         }
 
         // Fechas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Monitoreo Ambiental Perimetral';
 
@@ -177,11 +178,11 @@ class ParticulasAmbientalesController extends Controller
                 'raw_images' => $rawImages,
                 'images_count' => count($imagesUrls),
                 'location' => $item->location ?: ($lat && $lng ? "{$lat}, {$lng}" : '—'),
-                'latitude' => $lat ?? -16.5034,
-                'longitude' => $lng ?? -68.1324,
-                'utm_zone' => $item->utm_zone ?: '19K',
-                'utm_easting' => $item->utm_easting !== null ? (float)$item->utm_easting : 592450.0,
-                'utm_northing' => $item->utm_northing !== null ? (float)$item->utm_northing : 8175320.0,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat, $lng),
+                'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
+                'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'observations' => $item->observations ?: 'Sin observaciones.',
                 'raw_observations' => $item->observations ?: '',
                 'registered_by' => $item->staff ? ($item->staff->full_name ?: $item->staff->name) : ($item->registered_by ?: ($currentUser ? $currentUser->name : 'Técnico Ambiental')),
@@ -258,8 +259,9 @@ class ParticulasAmbientalesController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : Carbon::now()->format('d/m/Y');
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : $startDateFormatted;
+        $_datesFmt = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateFormatted = $_datesFmt['startDateFormatted'];
+        $endDateFormatted = $_datesFmt['endDateFormatted'];
         $monitoringType = $module->monitoring_type ?: 'Monitoreo Ambiental Perimetral';
 
         $equipment = $module->equipment;
@@ -414,7 +416,7 @@ class ParticulasAmbientalesController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'fecha_inicio' => 'nullable|date',
             'hora_inicio' => 'nullable|string|max:20',
@@ -423,10 +425,6 @@ class ParticulasAmbientalesController extends Controller
             'diferencia_horas' => 'nullable|numeric',
             'area' => 'nullable|string|max:255',
             'punto_medicion' => 'nullable|string|max:255',
-            'temp_max' => 'nullable|numeric',
-            'temp_min' => 'nullable|numeric',
-            'presion_atm' => 'nullable|numeric',
-            'vel_viento' => 'nullable|numeric',
             'dir_viento' => 'nullable|string|max:50',
             'pm10_filtro_inicial' => 'nullable|numeric',
             'pm10_filtro_final' => 'nullable|numeric',
@@ -441,7 +439,7 @@ class ParticulasAmbientalesController extends Controller
             'observations' => 'nullable|string',
             'staff_id' => 'nullable|exists:staff,id',
             'images.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ambientParticles()), \App\Support\PhysicalRangeRules::messages());
 
         $puntoMedicion = $validated['punto_medicion'] ?? 'Estación de Muestreo';
         $fechaInicio = $validated['fecha_inicio'] ?? Carbon::now()->format('Y-m-d');
@@ -509,7 +507,7 @@ class ParticulasAmbientalesController extends Controller
         $lng = $request->filled('longitude') ? (float)$request->input('longitude') : null;
         $utmE = $request->filled('utm_easting') ? (float)$request->input('utm_easting') : null;
         $utmN = $request->filled('utm_northing') ? (float)$request->input('utm_northing') : null;
-        $utmZone = $request->input('utm_zone') ?? '19K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $lat, $lng);
 
         if (($lat === null || $lng === null) && $utmE && $utmN) {
             $conv = $this->utmToLatLng($utmE, $utmN, $utmZone);
@@ -573,7 +571,7 @@ class ParticulasAmbientalesController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = $module->particulasAmbientalesMeasurements()->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'fecha_inicio' => 'nullable|date',
             'hora_inicio' => 'nullable|string|max:20',
@@ -582,10 +580,6 @@ class ParticulasAmbientalesController extends Controller
             'diferencia_horas' => 'nullable|numeric',
             'area' => 'nullable|string|max:255',
             'punto_medicion' => 'nullable|string|max:255',
-            'temp_max' => 'nullable|numeric',
-            'temp_min' => 'nullable|numeric',
-            'presion_atm' => 'nullable|numeric',
-            'vel_viento' => 'nullable|numeric',
             'dir_viento' => 'nullable|string|max:50',
             'pm10_filtro_inicial' => 'nullable|numeric',
             'pm10_filtro_final' => 'nullable|numeric',
@@ -600,7 +594,7 @@ class ParticulasAmbientalesController extends Controller
             'observations' => 'nullable|string',
             'staff_id' => 'nullable|exists:staff,id',
             'images.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ambientParticles()), \App\Support\PhysicalRangeRules::messages());
 
         $puntoMedicion = $validated['punto_medicion'] ?? $measurement->punto_medicion;
         $fechaInicio = $validated['fecha_inicio'] ?? ($measurement->fecha_inicio ? $measurement->fecha_inicio->format('Y-m-d') : Carbon::now()->format('Y-m-d'));
@@ -661,7 +655,7 @@ class ParticulasAmbientalesController extends Controller
         $lng = $request->filled('longitude') ? (float)$request->input('longitude') : $measurement->longitude;
         $utmE = $request->filled('utm_easting') ? (float)$request->input('utm_easting') : $measurement->utm_easting;
         $utmN = $request->filled('utm_northing') ? (float)$request->input('utm_northing') : $measurement->utm_northing;
-        $utmZone = $request->input('utm_zone') ?? ($measurement->utm_zone ?: '19K');
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone') ?? $measurement->utm_zone, $lat, $lng);
 
         if (($lat === null || $lng === null) && $utmE && $utmN) {
             $conv = $this->utmToLatLng($utmE, $utmN, $utmZone);

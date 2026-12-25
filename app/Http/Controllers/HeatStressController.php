@@ -63,18 +63,18 @@ class HeatStressController extends Controller
         ?string $tipoRopa,
         ?string $tasaMetabolica
     ): array {
-        // Cálculo de WBGT si no viene directo
-        if ($wbgtRaw !== null && $wbgtRaw > 0) {
-            $wbgt = $wbgtRaw;
-        } elseif ($wbC !== null && $gtC !== null) {
+        // Cálculo de WBGT: si hay Bulbo Húmedo (Tbh) y Globo (Tg), SIEMPRE prevalece la fórmula ISO 7243
+        if ($wbC !== null && $gtC !== null) {
             if (strtolower($interiorExterior) === 'exterior') {
-                $ta = $tempC ?: $gtC;
+                $ta = $tempC ?? $gtC;
                 $wbgt = (0.7 * $wbC) + (0.2 * $gtC) + (0.1 * $ta);
             } else {
                 $wbgt = (0.7 * $wbC) + (0.3 * $gtC);
             }
+        } elseif ($wbgtRaw !== null && $wbgtRaw > 0) {
+            $wbgt = $wbgtRaw;
         } else {
-            $wbgt = $tempC ?: 25.0;
+            $wbgt = $tempC ?? 25.0;
         }
         $wbgt = round($wbgt, 1);
 
@@ -126,10 +126,11 @@ class HeatStressController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Evaluación de Sobrecarga Térmica (Estrés por Calor WBGT)';
 
@@ -206,7 +207,7 @@ class HeatStressController extends Controller
                 'is_compliant' => (bool) $item->is_compliant,
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '19K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
                 'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'location_description' => $item->location_description ?: '',
@@ -268,11 +269,9 @@ class HeatStressController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'puesto_trabajo' => 'required|string|max:255',
-            'temp_c' => 'nullable|numeric',
-            'wbgt_c' => 'nullable|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::heatStress()), \App\Support\PhysicalRangeRules::messages());
 
         $wbgtRaw = $request->filled('wbgt_c') ? (float) $request->input('wbgt_c') : null;
         $wbC = $request->filled('wb_c') ? (float) $request->input('wb_c') : null;
@@ -339,7 +338,7 @@ class HeatStressController extends Controller
 
         $measurement->latitude = $request->filled('latitude') ? (float) $request->input('latitude') : null;
         $measurement->longitude = $request->filled('longitude') ? (float) $request->input('longitude') : null;
-        $measurement->utm_zone = $request->input('utm_zone', '19K');
+        $measurement->utm_zone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $measurement->latitude !== null ? (float)$measurement->latitude : null, $measurement->longitude !== null ? (float)$measurement->longitude : null);
         $measurement->utm_easting = $request->filled('utm_easting') ? (float) $request->input('utm_easting') : null;
         $measurement->utm_northing = $request->filled('utm_northing') ? (float) $request->input('utm_northing') : null;
         $measurement->location_description = $request->input('location_description');
@@ -371,11 +370,9 @@ class HeatStressController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = HeatStressMeasurement::where('module_id', $module->id)->findOrFail($measurementId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'puesto_trabajo' => 'required|string|max:255',
-            'temp_c' => 'nullable|numeric',
-            'wbgt_c' => 'nullable|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::heatStress()), \App\Support\PhysicalRangeRules::messages());
 
         $wbgtRaw = $request->filled('wbgt_c') ? (float) $request->input('wbgt_c') : null;
         $wbC = $request->filled('wb_c') ? (float) $request->input('wb_c') : null;
@@ -583,5 +580,40 @@ class HeatStressController extends Controller
         $lng = ($zone - 1) * 6 - 180 + 3 + rad2deg($lng);
 
         return ['lat' => round($lat, 6), 'lng' => round($lng, 6)];
+    }
+
+    /**
+     * Vista de Informe Técnico formal de Estrés Térmico por Calor.
+     */
+    public function showReport($moduleId)
+    {
+        $module = MeasurementModule::with(['project.company', 'equipment', 'fieldStaff'])->findOrFail($moduleId);
+        $meta = \App\Support\ModuleReportHelper::resolveHeaderContext($module);
+
+        $rows = $module->heatStressMeasurements()
+            ->orderBy('measurement_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $reportRows = [];
+        foreach ($rows as $idx => $item) {
+            $ok = (bool) $item->is_compliant;
+            $reportRows[] = [
+                ['text' => $item->point_number ?: str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT)],
+                ['text' => $item->measurement_date ? Carbon::parse($item->measurement_date)->format('d/m/Y') : '—'],
+                ['text' => $item->area ?: 'Área Operativa', 'align' => 'left'],
+                ['text' => $item->puesto_trabajo ?: 'Operador', 'align' => 'left'],
+                ['text' => $item->tasa_metabolica ?: '—', 'align' => 'left'],
+                ['text' => $item->temp_c !== null ? number_format((float) $item->temp_c, 1) : '—'],
+                ['text' => $item->hr_percent !== null ? number_format((float) $item->hr_percent, 1) : '—'],
+                ['text' => $item->wbgt_c !== null ? number_format((float) $item->wbgt_c, 1) : '—'],
+                ['text' => $item->wbgt_efectivo_c !== null ? number_format((float) $item->wbgt_efectivo_c, 1) : '—'],
+                ['text' => $item->limite_wbgt_lmp !== null ? number_format((float) $item->limite_wbgt_lmp, 1) : '28.0'],
+                ['text' => $item->regimen_trabajo_descanso ?: 'Continuo'],
+                ['html' => '<span class="' . ($ok ? 'badge-ok' : 'badge-fail') . '">' . ($ok ? 'CUMPLE' : 'EXCEDE') . '</span>'],
+            ];
+        }
+
+        return view('measurements.estres_calores.report', array_merge($meta, compact('module', 'reportRows')));
     }
 }

@@ -5,7 +5,7 @@
     "isEntry": true
   },
   "resources/css/app.css": {
-    "file": "assets/app-B6vo47Pt.css",
+    "file": "assets/app-DOQHZ7I2.css",
     "src": "resources/css/app.css",
     "isEntry": true
   },
@@ -113,55 +113,55 @@
     "isEntry": true
   },
   "resources/js/dashboard.js": {
-    "file": "assets/dashboard-BE4n3Crm.js",
+    "file": "assets/dashboard-BlF1oajY.js",
     "name": "dashboard",
     "src": "resources/js/dashboard.js",
     "isEntry": true
   },
   "resources/js/dosimetrias.js": {
-    "file": "assets/dosimetrias-BAa1Sx8Y.js",
+    "file": "assets/dosimetrias-C10KUXol.js",
     "name": "dosimetrias",
     "src": "resources/js/dosimetrias.js",
     "isEntry": true
   },
   "resources/js/ergonomia_reba.js": {
-    "file": "assets/ergonomia_reba-Bfs5vodM.js",
+    "file": "assets/ergonomia_reba-Dv0G8Z0f.js",
     "name": "ergonomia_reba",
     "src": "resources/js/ergonomia_reba.js",
     "isEntry": true
   },
   "resources/js/ergonomia_rosa.js": {
-    "file": "assets/ergonomia_rosa-dPNhnh6P.js",
+    "file": "assets/ergonomia_rosa-xi-ydz3y.js",
     "name": "ergonomia_rosa",
     "src": "resources/js/ergonomia_rosa.js",
     "isEntry": true
   },
   "resources/js/estres_calores.js": {
-    "file": "assets/estres_calores-CBVlAAly.js",
+    "file": "assets/estres_calores-B64haxaS.js",
     "name": "estres_calores",
     "src": "resources/js/estres_calores.js",
     "isEntry": true
   },
   "resources/js/estres_frios.js": {
-    "file": "assets/estres_frios-tnqE5K3a.js",
+    "file": "assets/estres_frios-Ckxoj523.js",
     "name": "estres_frios",
     "src": "resources/js/estres_frios.js",
     "isEntry": true
   },
   "resources/js/fuego_actividades.js": {
-    "file": "assets/fuego_actividades-BNZPixU0.js",
+    "file": "assets/fuego_actividades-x3HqasMx.js",
     "name": "fuego_actividades",
     "src": "resources/js/fuego_actividades.js",
     "isEntry": true
   },
   "resources/js/fuego_pesos.js": {
-    "file": "assets/fuego_pesos-CRT_uQBN.js",
+    "file": "assets/fuego_pesos-CgduW_oy.js",
     "name": "fuego_pesos",
     "src": "resources/js/fuego_pesos.js",
     "isEntry": true
   },
   "resources/js/iluminaciones.js": {
-    "file": "assets/iluminaciones-BLQmSeH5.js",
+    "file": "assets/iluminaciones-DSxGgHVr.js",
     "name": "iluminaciones",
     "src": "resources/js/iluminaciones.js",
     "isEntry": true
@@ -179,13 +179,13 @@
     "isEntry": true
   },
   "resources/js/opacidades.js": {
-    "file": "assets/opacidades-DfBxrqzw.js",
+    "file": "assets/opacidades-DljlN_V0.js",
     "name": "opacidades",
     "src": "resources/js/opacidades.js",
     "isEntry": true
   },
   "resources/js/ruido_ambientales.js": {
-    "file": "assets/ruido_ambientales-AUupcqoU.js",
+    "file": "assets/ruido_ambientales-CRXrzVfT.js",
     "name": "ruido_ambientales",
     "src": "resources/js/ruido_ambientales.js",
     "isEntry": true
@@ -203,7 +203,7 @@
     "isEntry": true
   },
   "resources/js/ventilaciones.js": {
-    "file": "assets/ventilaciones-CQM_iafk.js",
+    "file": "assets/ventilaciones-BtAd2vdO.js",
     "name": "ventilaciones",
     "src": "resources/js/ventilaciones.js",
     "isEntry": true

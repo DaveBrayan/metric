@@ -48,10 +48,11 @@ class PhotographicInspectionController extends Controller
         }
 
         // Fechas exclusivas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Inspección en Campo';
 
@@ -121,7 +122,7 @@ class PhotographicInspectionController extends Controller
                 'location' => $item->location ?: '',
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '20K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => $item->utm_easting ? (float)$item->utm_easting : null,
                 'utm_northing' => $item->utm_northing ? (float)$item->utm_northing : null,
                 'gps_accuracy' => $item->gps_accuracy ? (float)$item->gps_accuracy : null,
@@ -255,7 +256,7 @@ class PhotographicInspectionController extends Controller
             'location' => $validated['location'] ?? null,
             'latitude' => $validated['latitude'] ?? null,
             'longitude' => $validated['longitude'] ?? null,
-            'utm_zone' => $validated['utm_zone'] ?? '20K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'gps_accuracy' => $validated['gps_accuracy'] ?? null,
@@ -334,7 +335,8 @@ class PhotographicInspectionController extends Controller
 
         $loc = $validated['location'] ?? $inspection->location;
         if (empty($loc) && !empty($validated['utm_easting']) && !empty($validated['utm_northing'])) {
-            $loc = 'E: ' . round($validated['utm_easting']) . ', N: ' . round($validated['utm_northing']) . ', Z: ' . ($validated['utm_zone'] ?? '20K');
+            $resolvedZ = \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null);
+            $loc = \App\Support\GeoUtmHelper::formatLocationText((float)$validated['utm_easting'], (float)$validated['utm_northing'], $resolvedZ);
         }
 
         $registeredBy = $validated['registered_by'] ?? $inspection->registered_by;

@@ -55,10 +55,11 @@ class RuidoAmbientalController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento Perimetral';
 
@@ -160,7 +161,7 @@ class RuidoAmbientalController extends Controller
                 'horario' => $item->horario ?: '08:00 a 22:00',
                 'limite_normativa' => number_format($limite, 1, ',', '.'),
                 'raw_limite_normativa' => $limite,
-                'zona_banda' => $item->zona_banda ?: '19K',
+                'zona_banda' => \App\Support\GeoUtmHelper::resolveZone($item->zona_banda, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 
                 // Colindancias
                 'norte_colindancia' => $item->norte_colindancia ?: 'Calle / Vía Principal',
@@ -289,13 +290,12 @@ class RuidoAmbientalController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string',
             'normativa' => 'required|string',
             'tipo_zona' => 'required|string',
             'horario' => 'nullable|string',
-            'limite_normativa' => 'required|numeric',
             'zona_banda' => 'nullable|string',
             
             // Colindancias
@@ -333,7 +333,7 @@ class RuidoAmbientalController extends Controller
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string',
             'photos.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ambientNoise(true)), \App\Support\PhysicalRangeRules::messages());
 
         $parsePointsArray = function ($input) {
             if (is_array($input)) {
@@ -391,7 +391,7 @@ class RuidoAmbientalController extends Controller
         $m->tipo_zona = $validated['tipo_zona'];
         $m->horario = $validated['horario'] ?? null;
         $m->limite_normativa = $limite;
-        $m->zona_banda = $validated['zona_banda'] ?? '19K';
+        $m->zona_banda = \App\Support\GeoUtmHelper::resolveZone($validated['zona_banda'] ?? null, $m->latitude !== null ? (float)$m->latitude : null, $m->longitude !== null ? (float)$m->longitude : null);
         
         $m->norte_colindancia = $validated['norte_colindancia'] ?? null;
         $m->norte_x = $validated['norte_x'] ?? null;
@@ -464,13 +464,12 @@ class RuidoAmbientalController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $m = RuidoAmbientalMeasurement::where('module_id', $moduleId)->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string',
             'normativa' => 'required|string',
             'tipo_zona' => 'required|string',
             'horario' => 'nullable|string',
-            'limite_normativa' => 'required|numeric',
             'zona_banda' => 'nullable|string',
             
             // Colindancias
@@ -508,7 +507,7 @@ class RuidoAmbientalController extends Controller
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string',
             'photos.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ambientNoise(true)), \App\Support\PhysicalRangeRules::messages());
 
         $parsePointsArray = function ($input) {
             if (is_array($input)) {
@@ -754,5 +753,54 @@ class RuidoAmbientalController extends Controller
             'lat' => round($lat, 7),
             'lng' => round($lng, 7),
         ];
+    }
+
+    /**
+     * Vista de Informe Técnico formal de Ruido Ambiental.
+     */
+    public function showReport($moduleId)
+    {
+        $module = MeasurementModule::with(['project.company', 'equipment', 'fieldStaff'])->findOrFail($moduleId);
+        $meta = \App\Support\ModuleReportHelper::resolveHeaderContext($module);
+
+        $rows = RuidoAmbientalMeasurement::where('module_id', $module->id)
+            ->orderBy('measurement_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $reportRows = [];
+        foreach ($rows as $idx => $item) {
+            $p1 = is_array($item->p1_norte_puntos) ? $item->p1_norte_puntos : (json_decode((string) $item->p1_norte_puntos, true) ?: []);
+            $p2 = is_array($item->p2_sur_puntos) ? $item->p2_sur_puntos : (json_decode((string) $item->p2_sur_puntos, true) ?: []);
+            $p3 = is_array($item->p3_este_puntos) ? $item->p3_este_puntos : (json_decode((string) $item->p3_este_puntos, true) ?: []);
+            $p4 = is_array($item->p4_oeste_puntos) ? $item->p4_oeste_puntos : (json_decode((string) $item->p4_oeste_puntos, true) ?: []);
+            $all = array_merge($p1, $p2, $p3, $p4);
+            $leq = $item->leq_d !== null ? (float) $item->leq_d : self::calculateLeq($all);
+            $lim = $item->limite_normativa !== null ? (float) $item->limite_normativa : 68.0;
+            $ok = $leq !== null ? ($leq <= $lim) : true;
+
+            $zone = \App\Support\GeoUtmHelper::resolveZone(
+                $item->zona_banda,
+                $item->latitude !== null ? (float) $item->latitude : null,
+                $item->longitude !== null ? (float) $item->longitude : null
+            );
+
+            $reportRows[] = [
+                ['text' => $item->point_number ?: str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT)],
+                ['text' => $item->measurement_date ? Carbon::parse($item->measurement_date)->format('d/m/Y') : '—'],
+                ['text' => $item->normativa ?: 'RASIM - ANEXO 12-C'],
+                ['text' => trim(($item->tipo_zona ?: 'Industrial') . ' / ' . ($item->horario ?: '')), 'align' => 'left'],
+                ['text' => $zone ?: '—'],
+                ['text' => ($l1 = self::calculateLeq($p1)) !== null ? number_format($l1, 1) : '—'],
+                ['text' => ($l2 = self::calculateLeq($p2)) !== null ? number_format($l2, 1) : '—'],
+                ['text' => ($l3 = self::calculateLeq($p3)) !== null ? number_format($l3, 1) : '—'],
+                ['text' => ($l4 = self::calculateLeq($p4)) !== null ? number_format($l4, 1) : '—'],
+                ['text' => $leq !== null ? number_format($leq, 1) : '—'],
+                ['text' => number_format($lim, 1)],
+                ['html' => '<span class="' . ($ok ? 'badge-ok' : 'badge-fail') . '">' . ($ok ? 'CUMPLE' : 'EXCEDE') . '</span>'],
+            ];
+        }
+
+        return view('measurements.ruido_ambientales.report', array_merge($meta, compact('module', 'reportRows')));
     }
 }

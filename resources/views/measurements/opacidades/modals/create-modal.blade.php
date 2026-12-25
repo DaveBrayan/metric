@@ -147,7 +147,7 @@
                     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 14px;">
                         <div class="form-field-group">
                             <label class="form-field-label">Zona UTM</label>
-                            <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" value="19K">
+                            <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" value="">
                         </div>
                         <div class="form-field-group">
                             <label class="form-field-label">Este (X)</label>

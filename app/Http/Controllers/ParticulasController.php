@@ -54,10 +54,11 @@ class ParticulasController extends Controller
         }
 
         // Fechas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
@@ -244,8 +245,9 @@ class ParticulasController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : Carbon::now()->format('d/m/Y');
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : $startDateFormatted;
+        $_datesFmt = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateFormatted = $_datesFmt['startDateFormatted'];
+        $endDateFormatted = $_datesFmt['endDateFormatted'];
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
         $equipment = $module->equipment;
@@ -309,28 +311,20 @@ class ParticulasController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
             'area' => 'nullable|string|max:255',
             'punto_medicion' => 'nullable|string|max:255',
             'workstation' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'hr_percent' => 'nullable|numeric',
-            'pm10_1' => 'nullable|numeric',
-            'pm10_2' => 'nullable|numeric',
-            'pm10_3' => 'nullable|numeric',
-            'pm25_1' => 'nullable|numeric',
-            'pm25_2' => 'nullable|numeric',
-            'pm25_3' => 'nullable|numeric',
             'utm_zone' => 'nullable|string|max:20',
             'utm_easting' => 'nullable|numeric',
             'utm_northing' => 'nullable|numeric',
             'observations' => 'nullable|string',
             'staff_id' => 'nullable|exists:staff,id',
             'images.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::particles()), \App\Support\PhysicalRangeRules::messages());
 
         $puntoMedicion = $validated['punto_medicion'] ?? $validated['workstation'] ?? 'Punto de Medición';
 
@@ -384,7 +378,7 @@ class ParticulasController extends Controller
             'pm10_prom' => $pm10Prom,
             'pm25_values' => !empty($pm25Nums) ? $pm25Nums : null,
             'pm25_prom' => $pm25Prom,
-            'utm_zone' => $validated['utm_zone'] ?? '20K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'observations' => $validated['observations'] ?? null,
@@ -410,28 +404,20 @@ class ParticulasController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = $module->particulasMeasurements()->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
             'area' => 'nullable|string|max:255',
             'punto_medicion' => 'nullable|string|max:255',
             'workstation' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'hr_percent' => 'nullable|numeric',
-            'pm10_1' => 'nullable|numeric',
-            'pm10_2' => 'nullable|numeric',
-            'pm10_3' => 'nullable|numeric',
-            'pm25_1' => 'nullable|numeric',
-            'pm25_2' => 'nullable|numeric',
-            'pm25_3' => 'nullable|numeric',
             'utm_zone' => 'nullable|string|max:20',
             'utm_easting' => 'nullable|numeric',
             'utm_northing' => 'nullable|numeric',
             'observations' => 'nullable|string',
             'staff_id' => 'nullable|exists:staff,id',
             'images.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::particles()), \App\Support\PhysicalRangeRules::messages());
 
         $puntoMedicion = $validated['punto_medicion'] ?? $validated['workstation'] ?? ($measurement->punto_medicion ?: 'Punto de Medición');
 

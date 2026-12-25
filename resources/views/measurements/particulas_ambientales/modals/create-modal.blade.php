@@ -221,7 +221,7 @@
                                 </div>
                                 <div class="form-field-group" style="max-width: 85px;">
                                     <label class="form-field-label">Zona (Z)</label>
-                                    <input type="text" name="utm_zone" class="custom-form-input" id="create_utm_zone" value="19K">
+                                    <input type="text" name="utm_zone" class="custom-form-input" id="create_utm_zone" value="">
                                 </div>
                             </div>
 
@@ -231,7 +231,7 @@
                                     <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                                     <path d="M2 12h20" />
                                 </svg>
-                                <span id="create_utm_display">E: 592450.00, N: 8175320.00, Z: 19K</span>
+                                <span id="create_utm_display">E: —, N: —, Z: —</span>
                             </div>
 
                             <input type="hidden" name="location" id="create_location">

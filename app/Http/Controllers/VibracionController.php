@@ -48,10 +48,11 @@ class VibracionController extends Controller
         }
 
         // Fechas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Vibración Ocupacional (Cuerpo Entero y Mano-Brazo)';
 
@@ -172,11 +173,11 @@ class VibracionController extends Controller
                 'raw_images' => $rawImages,
                 'images_count' => count($imagesUrls),
                 'location' => $item->location ?: ($lat && $lng ? "{$lat}, {$lng}" : '—'),
-                'latitude' => $lat ?? -16.5034,
-                'longitude' => $lng ?? -68.1324,
-                'utm_zone' => $item->utm_zone ?: '19K',
-                'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : 592450.0,
-                'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : 8175320.0,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat, $lng),
+                'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
+                'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'observations' => $item->observations ?: 'Sin observaciones registradas.',
                 'registered_by' => $item->staff ? $item->staff->name : ($item->registered_by ?: ($currentUser ? $currentUser->name : 'Técnico')),
                 'staff_id' => $item->staff_id,
@@ -319,7 +320,7 @@ class VibracionController extends Controller
             'aeqx_mb' => !$isCE ? $aeqx : ($validated['aeqx_mb'] ?? 0.0),
             'aeqy_mb' => !$isCE ? $aeqy : ($validated['aeqy_mb'] ?? 0.0),
             'aeqz_mb' => !$isCE ? $aeqz : ($validated['aeqz_mb'] ?? 0.0),
-            'utm_zone' => $validated['utm_zone'] ?? '19K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'latitude' => $validated['latitude'] ?? null,
@@ -648,9 +649,9 @@ class VibracionController extends Controller
                 'nivel_accion' => $item->nivel_accion,
                 'limite_vle' => $item->limite_vle,
                 'estado' => $item->estado_cumplimiento,
-                'utm_zone' => $item->utm_zone ?: '19K',
-                'utm_easting' => $item->utm_easting !== null ? (float)$item->utm_easting : 592450.0,
-                'utm_northing' => $item->utm_northing !== null ? (float)$item->utm_northing : 8175320.0,
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $item->latitude !== null ? (float)$item->latitude : null, $item->longitude !== null ? (float)$item->longitude : null),
+                'utm_easting' => $item->utm_easting !== null ? (float)$item->utm_easting : null,
+                'utm_northing' => $item->utm_northing !== null ? (float)$item->utm_northing : null,
                 'observations' => $item->observations ?: 'Sin observaciones.',
                 'image_path' => $imagesUrls[0] ?? null,
             ];

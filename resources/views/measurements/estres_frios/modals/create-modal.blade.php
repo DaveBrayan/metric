@@ -40,22 +40,26 @@
 
                 <div class="form-row-3col" style="margin-top: 10px;">
                     <div class="form-group-custom">
-                        <label for="create_metabolismo">Actividad Metabólica <span class="text-danger">*</span></label>
-                        <select id="create_metabolismo" name="metabolismo" class="form-select-custom" onchange="recalcColdStress('create')">
-                            <option value="Metabolismo ligero (115 W)">Ligero (115 W - Inspección/Escritorio)</option>
-                            <option value="Metabolismo moderado (200 W)" selected>Moderado (200 W - Trabajo manual/Caminata)</option>
-                            <option value="Metabolismo alto (300 W)">Alto (300 W - Carga pesada/Esfuerzo)</option>
-                            <option value="Metabolismo muy alto (400 W)">Muy Alto (400 W - Trabajo continuo intenso)</option>
+                        <label for="create_metabolismo">Actividad Metabólica (Tabla C.1) <span class="text-danger">*</span></label>
+                        <select id="create_metabolismo" name="metabolismo" class="form-select-custom" onchange="syncColdIsoSelectors('create')">
+                            @foreach(\App\Support\EstresFrio::ACTIVIDADES as $act)
+                                <option value="{{ $act['texto'] }}" data-m="{{ $act['M'] }}" {{ $act['M'] === 140 ? 'selected' : '' }}>
+                                    {{ $act['M'] }} W/m² — {{ $act['texto'] }}
+                                </option>
+                            @endforeach
                         </select>
+                        <input type="hidden" id="create_metabolismo_wm2" name="metabolismo_wm2" value="140">
                     </div>
                     <div class="form-group-custom">
-                        <label for="create_aislamiento">Aislamiento Vestimenta (clo)</label>
-                        <select id="create_aislamiento" name="aislamiento" class="form-select-custom" onchange="recalcColdStress('create')">
-                            <option value="Vestimenta estándar (1.0 clo)">Ropa normal de trabajo (1.0 clo)</option>
-                            <option value="Ropa térmica ligera (1.5 clo)">Térmica ligera + guantes (1.5 clo)</option>
-                            <option value="Traje frigorífico completo (2.5 clo)" selected>Traje térmico frigorífico (2.5 clo)</option>
-                            <option value="Traje polar extremo (3.5 clo)">Polar extremo con capucha (3.5 clo)</option>
+                        <label for="create_aislamiento">Aislamiento Vestimenta (Tabla C.2, clo) <span class="text-danger">*</span></label>
+                        <select id="create_aislamiento" name="aislamiento" class="form-select-custom" onchange="syncColdIsoSelectors('create')">
+                            @foreach(\App\Support\EstresFrio::VESTIMENTA as $vest)
+                                <option value="{{ $vest['texto'] }}" data-clo="{{ $vest['clo'] }}" {{ $vest['clo'] == 1.5 ? 'selected' : '' }}>
+                                    {{ number_format($vest['clo'], 1) }} clo — {{ $vest['texto'] }}
+                                </option>
+                            @endforeach
                         </select>
+                        <input type="hidden" id="create_aislamiento_clo" name="aislamiento_clo" value="1.5">
                     </div>
                     <div class="form-group-custom">
                         <label for="create_staff_id">Personal Registrador</label>
@@ -63,6 +67,23 @@
                             @foreach($staffList as $st)
                                 <option value="{{ $st->id }}">{{ $st->name }}</option>
                             @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row-2col" style="margin-top: 10px;">
+                    <div class="form-group-custom">
+                        <label for="create_aclimatado">Personal Aclimatado</label>
+                        <select id="create_aclimatado" name="aclimatado" class="form-select-custom">
+                            <option value="Sí" selected>Sí</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    <div class="form-group-custom">
+                        <label for="create_interior_exterior">Ambiente de Trabajo</label>
+                        <select id="create_interior_exterior" name="interior_exterior" class="form-select-custom">
+                            <option value="Interior" selected>Interior / Cámara</option>
+                            <option value="Exterior">Exterior / Intemperie</option>
                         </select>
                     </div>
                 </div>
@@ -82,18 +103,26 @@
                 <div class="form-section-title" style="margin-top: 16px;">
                     <span>2. Parámetros Ambientales de Medición</span>
                 </div>
-                <div class="form-row-4col" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
+                <div class="form-row-3col" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
                     <div class="form-group-custom">
                         <label for="create_temp_c">Temperatura Aire Ta (°C) <span class="text-danger">*</span></label>
                         <input type="number" step="0.1" id="create_temp_c" name="temp_c" required placeholder="Ej: -5.0" class="form-input-custom" oninput="recalcColdStress('create')">
                     </div>
                     <div class="form-group-custom">
-                        <label for="create_vel_viento_ms">Velocidad Viento (m/s)</label>
-                        <input type="number" step="0.01" min="0" id="create_vel_viento_ms" name="vel_viento_ms" placeholder="Ej: 0.50" class="form-input-custom" oninput="recalcColdStress('create')">
+                        <label for="create_tg_c">Temp. Globo Tg (°C) <small style="color:#64748b;">(Opcional)</small></label>
+                        <input type="number" step="0.1" id="create_tg_c" name="tg_c" placeholder="Ej: -4.5" class="form-input-custom" oninput="recalcColdStress('create')">
                     </div>
                     <div class="form-group-custom">
-                        <label for="create_hr_percent">Humedad Relativa (%)</label>
-                        <input type="number" step="0.1" min="0" max="100" id="create_hr_percent" name="hr_percent" placeholder="Ej: 65.0" class="form-input-custom">
+                        <label for="create_tr_c">Temp. Radiante Tr (°C) <small style="color:#64748b;">(Auto/Opcional)</small></label>
+                        <input type="number" step="0.1" id="create_tr_c" name="tr_c" placeholder="Si vacío usa Tg o Ta" class="form-input-custom" oninput="recalcColdStress('create')">
+                    </div>
+                    <div class="form-group-custom">
+                        <label for="create_vel_viento_ms">Velocidad Viento Va (m/s)</label>
+                        <input type="number" step="0.01" min="0" id="create_vel_viento_ms" name="vel_viento_ms" placeholder="Ej: 1.50" class="form-input-custom" oninput="recalcColdStress('create')">
+                    </div>
+                    <div class="form-group-custom">
+                        <label for="create_hr_percent">Humedad Relativa HR (%)</label>
+                        <input type="number" step="0.1" min="0" max="100" id="create_hr_percent" name="hr_percent" placeholder="Ej: 65.0" class="form-input-custom" oninput="recalcColdStress('create')">
                     </div>
                     <div class="form-group-custom">
                         <label for="create_presion_mmhg">Presión (mmHg)</label>
@@ -101,26 +130,35 @@
                     </div>
                 </div>
 
-                <!-- 3. Previsualización de Cálculos en Vivo -->
+                <!-- 3. Previsualización NB/ISO 11079 en Vivo -->
                 <div class="calculation-preview-box" style="margin-top: 16px; background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 12px; padding: 14px;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                        <span style="font-size: 12px; font-weight: 800; color: #0369a1; text-transform: uppercase;">Resultados Calculados en Vivo (WCI / TLE)</span>
+                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+                        <span style="font-size: 12px; font-weight: 800; color: #0369a1; text-transform: uppercase;">Resultados NB/ISO 11079:2018 (IREQ / Dlim / Twc)</span>
                         <span id="create_riesgo_badge"><span class="table-compliance-badge badge-cumple"><span>PENDIENTE</span></span></span>
                     </div>
-                    <div class="stats-mini-row" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center;">
+                    <div class="stats-mini-row" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center;">
                         <div style="background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
-                            <span style="font-size: 11px; color: #64748b; display: block;">Sensación Térmica</span>
-                            <strong id="create_sensacion_display" style="font-size: 15px; color: #0284c7;">— °C</strong>
+                            <span style="font-size: 10.5px; color: #64748b; display: block;">IREQ Mín / Neutro</span>
+                            <strong id="create_ireq_display" style="font-size: 13.5px; color: #0f172a;">— / — clo</strong>
                         </div>
                         <div style="background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
-                            <span style="font-size: 11px; color: #64748b; display: block;">Índice WCI</span>
-                            <strong id="create_wci_display" style="font-size: 15px; color: #0f172a;">—</strong>
+                            <span style="font-size: 10.5px; color: #64748b; display: block;">Ropa Real / Req.</span>
+                            <strong id="create_ropa_display" style="font-size: 13.5px; color: #0284c7;">— / — clo</strong>
                         </div>
                         <div style="background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
-                            <span style="font-size: 11px; color: #64748b; display: block;">Régimen TLE Máximo</span>
-                            <strong id="create_tle_display" style="font-size: 12px; color: #0f172a;">Jornada normal con EPP</strong>
+                            <span style="font-size: 10.5px; color: #64748b; display: block;">Enfriamiento Twc</span>
+                            <strong id="create_sensacion_display" style="font-size: 13.5px; color: #0284c7;">— °C</strong>
+                        </div>
+                        <div style="background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
+                            <span style="font-size: 10.5px; color: #64748b; display: block;">Tiempo Máx. Dlim</span>
+                            <strong id="create_tle_display" style="font-size: 12px; color: #0f172a;">—</strong>
+                        </div>
+                        <div style="background: #fff; padding: 8px; border-radius: 8px; border: 1px solid #e0f2fe; grid-column: span 2;">
+                            <span style="font-size: 10.5px; color: #64748b; display: block;">Viento / Protección Respiratoria</span>
+                            <strong id="create_wci_display" style="font-size: 11.5px; color: #334155;">—</strong>
                         </div>
                     </div>
+                    <div id="create_iso_avisos_box" style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 11.5px; font-weight: 600;"></div>
                 </div>
 
                 <!-- 4. Georreferenciación & Fotos -->
@@ -150,7 +188,7 @@
                 <div class="form-row-3col" style="margin-top: 10px;">
                     <div class="form-group-custom">
                         <label for="create_utm_zone">Zona UTM</label>
-                        <input type="text" id="create_utm_zone" name="utm_zone" value="19K" class="form-input-custom">
+                        <input type="text" id="create_utm_zone" name="utm_zone" value="" class="form-input-custom">
                     </div>
                     <div class="form-group-custom">
                         <label for="create_utm_easting">UTM Este (X)</label>

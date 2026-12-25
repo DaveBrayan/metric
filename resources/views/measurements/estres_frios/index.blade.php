@@ -77,6 +77,9 @@
         window.REGISTERED_BY_HEADER = window.METRIC_COLD_STRESS_CONFIG.registeredByHeader;
     </script>
 
+    {{-- Motor normativo NB/ISO 11079:2018 (IREQ / Dlim / Twc) --}}
+    <script src="{{ asset('js/estres_frio_ireq.js') }}"></script>
+
     {{-- Lógica modularizada de Estrés por Frío --}}
     @metricScript('estres_frios')
 

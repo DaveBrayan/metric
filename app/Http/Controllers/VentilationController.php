@@ -82,6 +82,86 @@ class VentilationController extends Controller
     }
 
     /**
+     * Determina si un elemento de ventilación corresponde a geometría circular.
+     */
+    public static function isCircularElement(?string $elemento, float $largo = 0.0, float $ancho = 0.0, float $diametro = 0.0): bool
+    {
+        $el = mb_strtolower(trim((string) $elemento));
+        if ($el !== '') {
+            if (str_contains($el, 'circular') || str_contains($el, 'ventilador') || str_contains($el, 'extractor') || str_contains($el, 'ducto')) {
+                return true;
+            }
+            if (str_contains($el, 'ventana') || str_contains($el, 'puerta') || str_contains($el, 'reja') || str_contains($el, 'portón') || str_contains($el, 'porton')) {
+                return false;
+            }
+        }
+        return ($diametro > 0 && $largo <= 0 && $ancho <= 0);
+    }
+
+    /**
+     * Cálculo unificado de Área, Caudal (m³/h), Volumen, Renovaciones/h y Cumplimiento (Mín y Máx).
+     */
+    public static function calculateVentilationMetrics(
+        float $velMs,
+        ?string $elemento,
+        float $largo,
+        float $ancho,
+        float $diametro,
+        float $volLargo,
+        float $volAncho,
+        float $volAlto,
+        ?float $renovMin,
+        ?float $renovMax,
+        float $fallbackAreaM2 = 0.0,
+        float $fallbackVolM3 = 0.0,
+        float $fallbackRenovH = 0.0
+    ): array {
+        $isCircular = self::isCircularElement($elemento, $largo, $ancho, $diametro);
+        if ($isCircular) {
+            $radio = $diametro / 2.0;
+            $areaM2 = $diametro > 0 ? (M_PI * ($radio * $radio)) : 0.0;
+        } else {
+            $areaM2 = ($largo > 0 && $ancho > 0) ? ($largo * $ancho) : 0.0;
+        }
+
+        if ($areaM2 <= 0 && $fallbackAreaM2 > 0) {
+            $areaM2 = $fallbackAreaM2;
+        }
+
+        $velMh = $velMs * 3600.0;
+        $caudalM3h = $velMs * $areaM2 * 3600.0;
+
+        $volM3 = ($volLargo > 0 && $volAncho > 0 && $volAlto > 0)
+            ? ($volLargo * $volAncho * $volAlto)
+            : $fallbackVolM3;
+
+        $renovH = ($volM3 > 0)
+            ? ($caudalM3h / $volM3)
+            : $fallbackRenovH;
+
+        $isCompliant = true;
+        $cumple = 'SI';
+        if ($renovMin !== null && $renovMin > 0 && $renovH < $renovMin) {
+            $isCompliant = false;
+            $cumple = 'NO';
+        } elseif ($renovMax !== null && $renovMax > 0 && $renovH > $renovMax) {
+            $isCompliant = false;
+            $cumple = 'Excede';
+        }
+
+        return [
+            'is_circular' => $isCircular,
+            'vel_mh' => $velMh,
+            'area_m2' => $areaM2,
+            'caudal_m3h' => $caudalM3h,
+            'volumen_m3' => $volM3,
+            'renovaciones_h' => $renovH,
+            'is_compliant' => $isCompliant,
+            'cumple' => $cumple,
+        ];
+    }
+
+    /**
      * Display the ventilation monitoring page for a module.
      */
     public function index($moduleId)
@@ -115,10 +195,11 @@ class VentilationController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
@@ -179,40 +260,42 @@ class VentilationController extends Controller
             }, $rawImages)));
 
             $velMs = (float) ($item->vel_aire_ms ?? 0);
-            $velMh = (float) ($item->vel_aire_mh ?? ($velMs * 3600.0));
             $areaLargo = (float) ($item->area_largo_m ?? 0);
             $areaAncho = (float) ($item->area_ancho_m ?? 0);
             $areaDiametro = (float) ($item->area_diametro_m ?? 0);
-            // Fórmula Área de ventilación (en informe): =(DATOS!G3*DATOS!H3)+(3,1416*DATOS!I3)
-            $areaM2 = ($areaLargo * $areaAncho) + (3.1416 * $areaDiametro);
-            if ($areaM2 <= 0 && !empty($item->area_ventilacion_m2)) {
-                $areaM2 = (float) $item->area_ventilacion_m2;
-            }
-
             $volLargo = (float) ($item->vol_largo_m ?? 0);
             $volAncho = (float) ($item->vol_ancho_m ?? 0);
             $volAlto = (float) ($item->vol_alto_m ?? 0);
-            $volM3 = ($volLargo * $volAncho * $volAlto);
-            if ($volM3 <= 0 && !empty($item->volumen_m3)) {
-                $volM3 = (float) $item->volumen_m3;
-            }
 
-            // Caudal de extracción o inyección de aire = F9 * G9 = vel_aire_ms * area_ventilacion
-            $caudalM3h = $velMs * $areaM2;
-
-            // Fórmula Renovaciones/h en Datos: =SI.ERROR(3600*((F3*((G3*H3)+((3,1416/4)*(I3*I3))))/(J3*K3*L3));"")
-            $areaRenov = ($areaLargo * $areaAncho) + ((3.1416 / 4.0) * ($areaDiametro * $areaDiametro));
-            $renovH = ($volM3 > 0) ? (3600.0 * (($velMs * $areaRenov) / $volM3)) : (float) ($item->renovaciones_h ?? 0);
-            
             $tipoLocal = $item->tipo_local ?: '26. Locales de trabajo en general';
             $norma = self::getNormaForTipoLocal($tipoLocal);
             $renovMin = $item->renovaciones_min !== null ? (float)$item->renovaciones_min : ($norma['min'] ?? null);
             $renovMax = $item->renovaciones_max !== null ? (float)$item->renovaciones_max : ($norma['max'] ?? null);
             $intervalo = $item->renovaciones_intervalo ?: ($norma['intervalo'] ?? ($renovMin && $renovMax ? "{$renovMin} - {$renovMax}" : '—'));
-            
-            // Fórmula Cumple: =SI.ERROR(SI(DATOS!M3>=DATOS!O3;"SI";"NO");"")
-            $isCompliant = ($renovMin !== null && $renovMin > 0) ? ($renovH >= $renovMin) : true;
-            $cumple = $isCompliant ? 'SI' : 'NO';
+
+            $calc = self::calculateVentilationMetrics(
+                $velMs,
+                $item->elemento_ventilacion ?: 'Ventana',
+                $areaLargo,
+                $areaAncho,
+                $areaDiametro,
+                $volLargo,
+                $volAncho,
+                $volAlto,
+                $renovMin,
+                $renovMax,
+                (float) ($item->area_ventilacion_m2 ?? 0),
+                (float) ($item->volumen_m3 ?? 0),
+                (float) ($item->renovaciones_h ?? 0)
+            );
+
+            $velMh = $calc['vel_mh'];
+            $areaM2 = $calc['area_m2'];
+            $caudalM3h = $calc['caudal_m3h'];
+            $volM3 = $calc['volumen_m3'];
+            $renovH = $calc['renovaciones_h'];
+            $isCompliant = $calc['is_compliant'];
+            $cumple = $calc['cumple'];
 
             return [
                 'id' => $item->id,
@@ -257,7 +340,7 @@ class VentilationController extends Controller
                 'location' => $item->location ?: ($lat && $lng ? "{$lat}, {$lng}" : '—'),
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '20K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => (float)$item->utm_easting,
                 'utm_northing' => (float)$item->utm_northing,
                 'observations' => $item->observations ?: 'Sin observaciones',
@@ -329,7 +412,7 @@ class VentilationController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -338,14 +421,6 @@ class VentilationController extends Controller
             'tipo_local' => 'nullable|string|max:255',
             'tipo_ventilacion' => 'required|string|in:Natural,Mecánica',
             'elemento_ventilacion' => 'nullable|string|max:255',
-            'temperatura_seca_c' => 'nullable|numeric',
-            'vel_aire_ms' => 'required|numeric|min:0',
-            'area_largo_m' => 'nullable|numeric|min:0',
-            'area_ancho_m' => 'nullable|numeric|min:0',
-            'area_diametro_m' => 'nullable|numeric|min:0',
-            'vol_largo_m' => 'nullable|numeric|min:0',
-            'vol_ancho_m' => 'nullable|numeric|min:0',
-            'vol_alto_m' => 'nullable|numeric|min:0',
             'renovaciones_min' => 'nullable|numeric|min:0',
             'renovaciones_max' => 'nullable|numeric|min:0',
             'renovaciones_intervalo' => 'nullable|string|max:50',
@@ -361,37 +436,42 @@ class VentilationController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ventilation()), \App\Support\PhysicalRangeRules::messages());
 
-        // Cálculos físicos y de ingeniería
+        // Cálculos físicos y de ingeniería unificados
         $velMs = (float) $validated['vel_aire_ms'];
-        $velMh = $velMs * 3600.0;
-
         $largo = (float) ($validated['area_largo_m'] ?? 0);
         $ancho = (float) ($validated['area_ancho_m'] ?? 0);
         $diametro = (float) ($validated['area_diametro_m'] ?? 0);
-
-        // Fórmula Área de ventilación (en informe): =(DATOS!G3*DATOS!H3)+(3,1416*DATOS!I3)
-        $areaM2 = ($largo * $ancho) + (3.1416 * $diametro);
-        $caudalM3h = $velMs * $areaM2;
-
         $volLargo = (float) ($validated['vol_largo_m'] ?? 0);
         $volAncho = (float) ($validated['vol_ancho_m'] ?? 0);
         $volAlto = (float) ($validated['vol_alto_m'] ?? 0);
-        $volumenM3 = ($volLargo * $volAncho * $volAlto);
 
-        // Fórmula Renovaciones/h en Datos: =SI.ERROR(3600*((F3*((G3*H3)+((3,1416/4)*(I3*I3))))/(J3*K3*L3));"")
-        $areaRenov = ($largo * $ancho) + ((3.1416 / 4.0) * ($diametro * $diametro));
-        $renovH = $volumenM3 > 0 ? (3600.0 * (($velMs * $areaRenov) / $volumenM3)) : 0.0;
-
-        // Referenciales
         $tipoLocal = $validated['tipo_local'] ?? '26. Locales de trabajo en general';
         $norma = self::getNormaForTipoLocal($tipoLocal);
-        $renovMin = $validated['renovaciones_min'] ?? ($norma['min'] ?? null);
-        $renovMax = $validated['renovaciones_max'] ?? ($norma['max'] ?? null);
+        $renovMin = isset($validated['renovaciones_min']) && $validated['renovaciones_min'] !== null ? (float)$validated['renovaciones_min'] : ($norma['min'] ?? null);
+        $renovMax = isset($validated['renovaciones_max']) && $validated['renovaciones_max'] !== null ? (float)$validated['renovaciones_max'] : ($norma['max'] ?? null);
         $intervalo = $validated['renovaciones_intervalo'] ?? ($norma['intervalo'] ?? ($renovMin && $renovMax ? "{$renovMin} - {$renovMax}" : ''));
-        
-        $cumple = ($renovMin !== null && $renovMin > 0) ? ($renovH >= $renovMin ? 'SI' : 'NO') : 'SI';
+
+        $elemento = $validated['elemento_ventilacion'] ?? 'Ventana';
+        $calc = self::calculateVentilationMetrics(
+            $velMs,
+            $elemento,
+            $largo,
+            $ancho,
+            $diametro,
+            $volLargo,
+            $volAncho,
+            $volAlto,
+            $renovMin,
+            $renovMax
+        );
+        $velMh = $calc['vel_mh'];
+        $areaM2 = $calc['area_m2'];
+        $caudalM3h = $calc['caudal_m3h'];
+        $volumenM3 = $calc['volumen_m3'];
+        $renovH = $calc['renovaciones_h'];
+        $cumple = $calc['cumple'];
 
         // Subida de imágenes con compresión adaptativa
         $uploadedImages = [];
@@ -462,7 +542,7 @@ class VentilationController extends Controller
             'location' => $validated['location'] ?? null,
             'latitude' => $validated['latitude'] ?? null,
             'longitude' => $validated['longitude'] ?? null,
-            'utm_zone' => $validated['utm_zone'] ?? '20K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'observations' => $validated['observations'] ?? null,
@@ -485,7 +565,7 @@ class VentilationController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = $module->ventilationMeasurements()->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -494,14 +574,6 @@ class VentilationController extends Controller
             'tipo_local' => 'nullable|string|max:255',
             'tipo_ventilacion' => 'required|string|in:Natural,Mecánica',
             'elemento_ventilacion' => 'nullable|string|max:255',
-            'temperatura_seca_c' => 'nullable|numeric',
-            'vel_aire_ms' => 'required|numeric|min:0',
-            'area_largo_m' => 'nullable|numeric|min:0',
-            'area_ancho_m' => 'nullable|numeric|min:0',
-            'area_diametro_m' => 'nullable|numeric|min:0',
-            'vol_largo_m' => 'nullable|numeric|min:0',
-            'vol_ancho_m' => 'nullable|numeric|min:0',
-            'vol_alto_m' => 'nullable|numeric|min:0',
             'renovaciones_min' => 'nullable|numeric|min:0',
             'renovaciones_max' => 'nullable|numeric|min:0',
             'renovaciones_intervalo' => 'nullable|string|max:50',
@@ -517,35 +589,41 @@ class VentilationController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ]);
+        ], \App\Support\PhysicalRangeRules::ventilation()), \App\Support\PhysicalRangeRules::messages());
 
         $velMs = (float) $validated['vel_aire_ms'];
-        $velMh = $velMs * 3600.0;
-
         $largo = (float) ($validated['area_largo_m'] ?? 0);
         $ancho = (float) ($validated['area_ancho_m'] ?? 0);
         $diametro = (float) ($validated['area_diametro_m'] ?? 0);
-
-        // Fórmula Área de ventilación (en informe): =(DATOS!G3*DATOS!H3)+(3,1416*DATOS!I3)
-        $areaM2 = ($largo * $ancho) + (3.1416 * $diametro);
-        $caudalM3h = $velMs * $areaM2;
-
         $volLargo = (float) ($validated['vol_largo_m'] ?? 0);
         $volAncho = (float) ($validated['vol_ancho_m'] ?? 0);
         $volAlto = (float) ($validated['vol_alto_m'] ?? 0);
-        $volumenM3 = ($volLargo * $volAncho * $volAlto);
-
-        // Fórmula Renovaciones/h en Datos: =SI.ERROR(3600*((F3*((G3*H3)+((3,1416/4)*(I3*I3))))/(J3*K3*L3));"")
-        $areaRenov = ($largo * $ancho) + ((3.1416 / 4.0) * ($diametro * $diametro));
-        $renovH = $volumenM3 > 0 ? (3600.0 * (($velMs * $areaRenov) / $volumenM3)) : 0.0;
 
         $tipoLocal = $validated['tipo_local'] ?? ($measurement->tipo_local ?: '26. Locales de trabajo en general');
         $norma = self::getNormaForTipoLocal($tipoLocal);
-        $renovMin = $validated['renovaciones_min'] ?? ($norma['min'] ?? $measurement->renovaciones_min);
-        $renovMax = $validated['renovaciones_max'] ?? ($norma['max'] ?? $measurement->renovaciones_max);
+        $renovMin = isset($validated['renovaciones_min']) && $validated['renovaciones_min'] !== null ? (float)$validated['renovaciones_min'] : ($norma['min'] ?? ($measurement->renovaciones_min !== null ? (float)$measurement->renovaciones_min : null));
+        $renovMax = isset($validated['renovaciones_max']) && $validated['renovaciones_max'] !== null ? (float)$validated['renovaciones_max'] : ($norma['max'] ?? ($measurement->renovaciones_max !== null ? (float)$measurement->renovaciones_max : null));
         $intervalo = $validated['renovaciones_intervalo'] ?? ($norma['intervalo'] ?? ($renovMin && $renovMax ? "{$renovMin} - {$renovMax}" : ''));
-        
-        $cumple = ($renovMin !== null && $renovMin > 0) ? ($renovH >= $renovMin ? 'SI' : 'NO') : 'SI';
+
+        $elemento = $validated['elemento_ventilacion'] ?? ($measurement->elemento_ventilacion ?: 'Ventana');
+        $calc = self::calculateVentilationMetrics(
+            $velMs,
+            $elemento,
+            $largo,
+            $ancho,
+            $diametro,
+            $volLargo,
+            $volAncho,
+            $volAlto,
+            $renovMin,
+            $renovMax
+        );
+        $velMh = $calc['vel_mh'];
+        $areaM2 = $calc['area_m2'];
+        $caudalM3h = $calc['caudal_m3h'];
+        $volumenM3 = $calc['volumen_m3'];
+        $renovH = $calc['renovaciones_h'];
+        $cumple = $calc['cumple'];
 
         $uploadedImages = [];
         $uploadDir = public_path('uploads/measurements');
@@ -982,10 +1060,11 @@ class VentilationController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
@@ -1016,29 +1095,37 @@ class VentilationController extends Controller
                 $areaLargo = (float) ($item->area_largo_m ?? 0);
                 $areaAncho = (float) ($item->area_ancho_m ?? 0);
                 $areaDiametro = (float) ($item->area_diametro_m ?? 0);
-                $areaM2 = ($areaLargo * $areaAncho) + (3.1416 * $areaDiametro);
-                if ($areaM2 <= 0 && !empty($item->area_ventilacion_m2)) {
-                    $areaM2 = (float) $item->area_ventilacion_m2;
-                }
-
                 $volLargo = (float) ($item->vol_largo_m ?? 0);
                 $volAncho = (float) ($item->vol_ancho_m ?? 0);
                 $volAlto = (float) ($item->vol_alto_m ?? 0);
-                $volM3 = ($volLargo * $volAncho * $volAlto);
-                if ($volM3 <= 0 && !empty($item->volumen_m3)) {
-                    $volM3 = (float) $item->volumen_m3;
-                }
-
-                $caudal = $velMs * $areaM2;
-                $renovH = ($volM3 > 0) ? (3600.0 * ($caudal / $volM3)) : (float) ($item->renovaciones_h ?? 0);
 
                 $norma = self::getNormaForTipoLocal($item->tipo_local);
-                $minNorma = (float) ($item->renovaciones_min ?? $norma['min']);
-                $maxNorma = (float) ($item->renovaciones_max ?? $norma['max']);
-                $intervaloStr = $item->renovaciones_intervalo ?: $norma['intervalo'];
+                $minNorma = $item->renovaciones_min !== null ? (float) $item->renovaciones_min : ($norma['min'] ?? null);
+                $maxNorma = $item->renovaciones_max !== null ? (float) $item->renovaciones_max : ($norma['max'] ?? null);
+                $intervaloStr = $item->renovaciones_intervalo ?: ($norma['intervalo'] ?? '—');
 
-                $isCumple = !empty($item->cumple) ? (strtoupper(trim($item->cumple)) === 'SI' || strtoupper(trim($item->cumple)) === 'CUMPLE') : (($minNorma > 0) ? ($renovH >= $minNorma) : true);
-                $cumpleStr = $isCumple ? 'SI' : 'NO';
+                $calc = self::calculateVentilationMetrics(
+                    $velMs,
+                    $item->elemento_ventilacion ?: 'Ventana',
+                    $areaLargo,
+                    $areaAncho,
+                    $areaDiametro,
+                    $volLargo,
+                    $volAncho,
+                    $volAlto,
+                    $minNorma,
+                    $maxNorma,
+                    (float) ($item->area_ventilacion_m2 ?? 0),
+                    (float) ($item->volumen_m3 ?? 0),
+                    (float) ($item->renovaciones_h ?? 0)
+                );
+
+                $areaM2 = $calc['area_m2'];
+                $caudal = $calc['caudal_m3h'];
+                $volM3 = $calc['volumen_m3'];
+                $renovH = $calc['renovaciones_h'];
+                $isCumple = $calc['is_compliant'];
+                $cumpleStr = $calc['cumple'];
 
                 $measurementsList[] = [
                     'id' => $item->id,

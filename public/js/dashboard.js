@@ -1,131 +1,97 @@
 /**
- * METRIC_V2 — Executive Multi-Enterprise Dashboard Controller (Rendered by Vite)
- * Real-time Company Switcher, Physical Environmental Readings Recalculation & Matrix Filter
+ * METRIC_V2 — Dashboard Controller JS (Datos 100% dinámicos desde BD)
  */
 
-// Enterprise Profiles with dynamic physical telemetry readings
-const COMPANY_TELEMETRY_DATA = {
-    all: {
-        badge: 'ESTADO AMBIENTAL ÓPTIMO: 98.6% CONFORMIDAD LMP (LEY 1333)',
-        title: 'Centro de Mando & Telemetría Ambiental Multi-Empresa',
-        desc: 'Supervisión centralizada de 24 empresas clientes y 142 estaciones de muestreo.',
-        dosimetria: '78.4',
-        ruido_ambiental: '58.2',
-        agua: '7.35',
-        opacidad: '8.5%',
-        particulas: '42.0',
-    },
-    msc: {
-        badge: 'MINERA SAN CRISTÓBAL: 99.4% CONFORME — DISTRITO POTOSÍ',
-        title: 'Monitoreo de Relaves Mineros, Drenaje & Polvo 24h',
-        desc: 'Telemetría de 8 proyectos en mina, control de efluentes ácidos y estaciones Hi-Vol perimetrales.',
-        dosimetria: '82.4',
-        ruido_ambiental: '61.5',
-        agua: '7.80',
-        opacidad: '6.2%',
-        particulas: '54.0',
-    },
-    cbn: {
-        badge: 'CERVECERÍA BOLIVIANA NACIONAL: 100% CUMPLIMIENTO — SANTA CRUZ',
-        title: 'Control de Efluentes Líquidos & Ruido Ocupacional',
-        desc: 'Supervisión continua en planta cervecera, control biológico de efluentes y dosimetría de envasado.',
-        dosimetria: '76.0',
-        ruido_ambiental: '54.0',
-        agua: '7.10',
-        opacidad: '4.8%',
-        particulas: '28.5',
-    },
-    soboce: {
-        badge: 'SOBOCE CEMENTO: 98.1% CONFORME — PLANTA VIACHA / LA PAZ',
-        title: 'Control de Emisiones en Hornos Clinker & Partículas Totales',
-        desc: 'Monitoreo de opacidad óptica de chimeneas industriales y material particulado suspendido PM10.',
-        dosimetria: '81.2',
-        ruido_ambiental: '64.0',
-        agua: '7.45',
-        opacidad: '11.4%',
-        particulas: '62.0',
-    },
-    ypfb: {
-        badge: 'YPFB TRANSPORTE: 97.5% ESTABLE — RED DE GASODUCTOS',
-        title: 'Telemetría de Gasoductos & Estaciones de Bombeo',
-        desc: 'Supervisión acústica y ambiental en derechos de vía, estaciones de compresión y cruces de río.',
-        dosimetria: '74.5',
-        ruido_ambiental: '52.0',
-        agua: '6.95',
-        opacidad: '5.0%',
-        particulas: '34.0',
-    },
-    pil: {
-        badge: 'PIL ANDINA S.A.: 96.8% EN REGLA — COCHABAMBA',
-        title: 'Control de Calidad de Efluentes & Cadena de Frío Industrial',
-        desc: 'Supervisión en plantas de procesamiento lácteo y plantas de tratamiento de aguas residuales PTAR.',
-        dosimetria: '72.0',
-        ruido_ambiental: '48.5',
-        agua: '6.85',
-        opacidad: '7.2%',
-        particulas: '22.0',
-    },
-};
+function renderSvgSplineChart(rangeKey = '7D') {
+    const seriesMap = window.DASHBOARD_CHART_SERIES || {};
+    const series = seriesMap[rangeKey] || seriesMap['7D'];
+    if (!series || !Array.isArray(series.labels) || series.labels.length === 0) return;
 
-/**
- * Handle Company Selector Event
- * @param {string} companyKey 
- */
-window.handleCompanyFilterChange = function(companyKey) {
-    const data = COMPANY_TELEMETRY_DATA[companyKey] || COMPANY_TELEMETRY_DATA.all;
+    const labels = series.labels;
+    const progressVals = series.progress_pct || [];
+    const measVals = series.measurements || [];
+    const maxMeas = Math.max(1, ...measVals);
 
-    // 1. Update Hero texts
-    const badgeEl = document.getElementById('heroHealthBadge');
-    const titleEl = document.getElementById('heroMainTitle');
-    const descEl = document.getElementById('heroSubDesc');
+    const n = labels.length;
+    const xMin = 50;
+    const xMax = 680;
+    const yMin = 25;
+    const yMax = 215;
 
-    if (badgeEl) badgeEl.textContent = data.badge;
-    if (titleEl) titleEl.innerHTML = `<span>${data.title}</span>`;
-    if (descEl) descEl.textContent = data.desc;
+    const calcX = (idx) => n <= 1 ? (xMin + xMax) / 2 : xMin + (idx * (xMax - xMin)) / (n - 1);
+    const calcYFromPct = (pct) => yMax - (Math.max(0, Math.min(100, pct)) / 100) * (yMax - yMin);
+    const calcYFromCount = (cnt) => yMax - (Math.max(0, cnt) / maxMeas) * (yMax - yMin);
 
-    // 2. Update Physical Module readings
-    updateModuleReading('dosimetria', data.dosimetria);
-    updateModuleReading('ruido_ambiental', data.ruido_ambiental);
-    updateModuleReading('agua', data.agua);
-    updateModuleReading('opacidad', data.opacidad);
-    updateModuleReading('particulas', data.particulas);
+    const cyanPts = labels.map((_, i) => ({ x: calcX(i), y: calcYFromPct(progressVals[i] ?? 0) }));
+    const limePts = labels.map((_, i) => ({ x: calcX(i), y: calcYFromCount(measVals[i] ?? 0) }));
 
-    // 3. Filter Table Rows
-    filterTableByCompany(companyKey);
+    const buildSmoothPath = (pts) => {
+        if (pts.length === 0) return '';
+        let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        for (let i = 1; i < pts.length; i++) {
+            const p0 = pts[i - 1];
+            const p1 = pts[i];
+            const cx = ((p0.x + p1.x) / 2).toFixed(1);
+            d += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+        }
+        return d;
+    };
 
-    // 4. Trigger Chart Pulse
-    triggerChartPulse();
+    const cyanLine = buildSmoothPath(cyanPts);
+    const limeLine = buildSmoothPath(limePts);
 
-    // 5. Toast Feedback
-    if (typeof window.triggerToast === 'function') {
-        const select = document.getElementById('dashboardCompanyFilterSelect');
-        const text = select ? select.options[select.selectedIndex].text : 'Empresa';
-        window.triggerToast('Contexto activo: ' + text, '🏢');
+    const cyanLineEl = document.getElementById('chartCyanLine');
+    const cyanAreaEl = document.getElementById('chartCyanArea');
+    const limeLineEl = document.getElementById('chartLimeLine');
+    const limeAreaEl = document.getElementById('chartLimeArea');
+
+    if (cyanLineEl) cyanLineEl.setAttribute('d', cyanLine);
+    if (cyanAreaEl) cyanAreaEl.setAttribute('d', `${cyanLine} L ${xMax} 220 L ${xMin} 220 Z`);
+    if (limeLineEl) limeLineEl.setAttribute('d', limeLine);
+    if (limeAreaEl) limeAreaEl.setAttribute('d', `${limeLine} L ${xMax} 220 L ${xMin} 220 Z`);
+
+    const cyanNodes = document.getElementById('chartCyanNodes');
+    if (cyanNodes) {
+        cyanNodes.innerHTML = cyanPts
+            .map((p, i) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5"><title>${labels[i]}: ${progressVals[i] ?? 0}% avance</title></circle>`)
+            .join('');
     }
-};
 
-/**
- * Update single module value
- */
-function updateModuleReading(key, val) {
-    const el = document.getElementById(`modVal-${key}`);
-    if (el) {
-        el.style.opacity = '0.3';
-        el.style.transform = 'scale(0.9)';
-        setTimeout(() => {
-            el.textContent = val;
-            el.style.opacity = '1';
-            el.style.transform = 'scale(1)';
-            el.style.transition = 'all 0.25s ease';
-        }, 150);
+    const limeNodes = document.getElementById('chartLimeNodes');
+    if (limeNodes) {
+        limeNodes.innerHTML = limePts
+            .map((p, i) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5"><title>${labels[i]}: ${measVals[i] ?? 0} mediciones</title></circle>`)
+            .join('');
+    }
+
+    const xAxisEl = document.getElementById('chartXAxisMarks');
+    if (xAxisEl) {
+        xAxisEl.innerHTML = labels
+            .map((lbl, i) => `<text x="${calcX(i).toFixed(1)}" y="244">${lbl}</text>`)
+            .join('');
     }
 }
 
-/**
- * Filter Table by Company Key
- */
+window.handleCompanyFilterChange = function(companyKey) {
+    const profiles = window.DASHBOARD_PROFILES || {};
+    const data = profiles[companyKey] || profiles.all;
+
+    if (data) {
+        const badgeEl = document.getElementById('heroHealthBadge');
+        const titleEl = document.getElementById('heroMainTitle');
+        const descEl = document.getElementById('heroSubDesc');
+
+        if (badgeEl && data.badge) badgeEl.textContent = data.badge;
+        if (titleEl && data.title) titleEl.innerHTML = `<span>${data.title}</span>`;
+        if (descEl && data.desc) descEl.textContent = data.desc;
+    }
+
+    filterTableByCompany(companyKey);
+    triggerChartPulse();
+};
+
 function filterTableByCompany(companyKey) {
-    const rows = document.querySelectorAll('#dashboardMasterMatrixTable tbody tr');
+    const rows = document.querySelectorAll('#dashboardMasterMatrixTable tbody tr[data-company-key]');
     let visible = 0;
 
     rows.forEach(row => {
@@ -144,50 +110,41 @@ function filterTableByCompany(companyKey) {
     }
 }
 
-/**
- * Trigger Chart Pulse
- */
 function triggerChartPulse() {
     const svg = document.getElementById('dashboardTelemetrySvg');
     if (svg) {
         svg.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
-        svg.style.opacity = '0.3';
-        svg.style.transform = 'scaleY(0.96)';
+        svg.style.opacity = '0.4';
+        svg.style.transform = 'scaleY(0.97)';
         setTimeout(() => {
             svg.style.opacity = '1';
             svg.style.transform = 'scaleY(1)';
-        }, 220);
+        }, 160);
     }
 }
 
-/**
- * Chart Time Filter Switcher
- */
 window.handleChartTimeFilter = function(range = '7D', btn = null) {
     if (btn) {
         document.querySelectorAll('.chart-time-pills-group .time-pill').forEach(p => p.classList.remove('active'));
         btn.classList.add('active');
     }
+    renderSvgSplineChart(range);
     triggerChartPulse();
-    if (typeof window.triggerToast === 'function') {
-        window.triggerToast('Curva de telemetría: Rango ' + range, '📊');
-    }
 };
 
-/**
- * Date Picker Modal
- */
 window.handleDateRangePicker = function() {
     if (typeof window.triggerToast === 'function') {
-        window.triggerToast('Período de monitoreo: Mayo 2024 (Ciclo Activo)', '📅');
+        const lbl = window.DASHBOARD_PERIOD_LABEL || 'Ciclo Activo';
+        window.triggerToast('Período activo: ' + lbl, '📅');
     }
 };
 
-/**
- * Quick Action Handler
- */
 window.dispatchQuickAction = function(title) {
     if (typeof window.triggerToast === 'function') {
         window.triggerToast('Procesando: ' + title, '⚡');
     }
 };
+
+document.addEventListener('DOMContentLoaded', () => {
+    renderSvgSplineChart('7D');
+});

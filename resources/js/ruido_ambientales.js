@@ -253,10 +253,10 @@ window.captureCoordinatesGPS = function(prefix) {
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
             
-            // Convert LatLng to approximate UTM 19K
-            const utmX = Math.round(500000 + (lng + 69) * 111320);
-            const utmY = Math.round(10000000 + lat * 110574);
-            const zone = '19K';
+            const utmObj = (window.MetricGeo && window.MetricGeo.latLngToUtm(lat, lng)) || { easting: Math.round(500000 + (lng + 69) * 111320), northing: Math.round(10000000 + lat * 110574), zone: (window.MetricGeo ? window.MetricGeo.zoneFromLatLng(lat, lng) : '') };
+            const utmX = Math.round(utmObj.easting);
+            const utmY = Math.round(utmObj.northing);
+            const zone = utmObj.zone;
 
             const zbInput = document.getElementById(`${prefix}_zona_banda`);
             if (zbInput) zbInput.value = zone;

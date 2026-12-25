@@ -14,54 +14,59 @@ use Illuminate\Support\Facades\File;
 class ColdStressController extends Controller
 {
     /**
-     * Calcula el Índice de Enfriamiento por Viento (WCI) y la Sensación Térmica (°C).
+     * Calcula Estrés por Frío según NB/ISO 11079:2018 (IREQ, Dlim, Twc, riesgo respiratorio).
      */
-    public static function calculateColdStress(?float $tempC, ?float $velMs): array
-    {
+    public static function calculateColdStress(
+        ?float $tempC,
+        ?float $velMs,
+        ?float $hrPct = 50.0,
+        ?float $trC = null,
+        ?float $tgC = null,
+        float $mWm2 = 140.0,
+        float $clo = 1.5
+    ): array {
         if ($tempC === null) {
-            return ['wci' => null, 'sensacion' => null, 'riesgo' => 'Normal', 'tle' => 'Jornada normal'];
+            return [
+                'wci' => null,
+                'sensacion' => null,
+                'riesgo' => 'Pendiente',
+                'tle' => 'Pendiente',
+                'compliant' => true,
+                'iso' => null,
+            ];
         }
 
-        $v = ($velMs !== null && $velMs > 0) ? $velMs : 0.2; // Velocidad mínima en reposo
-
-        // Fórmula WCI (Siple-Passel): WCI = (10.45 + 10*sqrt(v) - v) * (33 - temp)
-        $wci = (10.45 + 10.0 * sqrt($v) - $v) * (33.0 - $tempC);
-        $wci = round($wci, 1);
-
-        // Sensación Térmica (Wind Chill Temperature en °C)
-        $vKmh = $v * 3.6;
-        if ($vKmh > 4.8 && $tempC <= 10.0) {
-            $sensacion = 13.12 + 0.6215 * $tempC - 11.37 * pow($vKmh, 0.16) + 0.3965 * $tempC * pow($vKmh, 0.16);
-            $sensacion = round($sensacion, 1);
-        } else {
-            $sensacion = round($tempC - ($v * 1.2), 1);
+        $va = ($velMs !== null && $velMs >= 0) ? $velMs : 0.4;
+        $trVal = $trC;
+        if ($trVal === null && $tgC !== null) {
+            $trVal = \App\Support\EstresFrio::trDesdeGlobo($tgC, $tempC, $va);
         }
 
-        // Evaluación de Nivel de Riesgo y TLE (Tiempo Límite de Exposición)
-        if ($wci < 1000) {
-            $riesgo = 'Bajo (Aceptable)';
-            $tle = 'Jornada continua con EPP estándar';
-            $compliant = true;
-        } elseif ($wci < 1200) {
-            $riesgo = 'Moderado';
-            $tle = '45 a 60 min de trabajo / 10 min de recuperación cálida';
-            $compliant = true;
-        } elseif ($wci < 1400) {
-            $riesgo = 'Alto (Peligro de Congelación)';
-            $tle = 'Máximo 30 min continuo / Ropa térmica certificada';
-            $compliant = false;
-        } else {
-            $riesgo = 'Severo / Extremo';
-            $tle = 'Máximo 15 min / Prohibido trabajo en solitario';
-            $compliant = false;
-        }
+        $r = \App\Support\EstresFrio::calcular([
+            'ta' => $tempC,
+            'tr' => $trVal ?? $tempC,
+            'tg' => $tgC,
+            'va' => $va,
+            'hr' => $hrPct ?? 50.0,
+            'M' => $mWm2,
+            'clo' => $clo,
+            'W' => 0,
+            'ap' => 8,
+            'vw' => 0,
+        ]);
+
+        // Mantiene compatibilidad de columnas existentes + resultados NB/ISO 11079
+        $vCompat = max(0.2, $va);
+        $wciLegacy = round((10.45 + 10.0 * sqrt($vCompat) - $vCompat) * (33.0 - $tempC), 1);
 
         return [
-            'wci' => $wci,
-            'sensacion' => $sensacion,
-            'riesgo' => $riesgo,
-            'tle' => $tle,
-            'compliant' => $compliant,
+            'wci' => $wciLegacy,
+            'sensacion' => $r['twc_C'] !== null ? round((float) $r['twc_C'], 1) : round($tempC, 1),
+            'riesgo' => $r['estado_frio'],
+            'tle' => $r['tiempoMaximoExposicion'],
+            'compliant' => (bool) $r['is_compliant'],
+            'tr_resolved' => round((float) ($r['entradasUsadas']['tr'] ?? $tempC), 2),
+            'iso' => $r,
         ];
     }
 
@@ -82,10 +87,11 @@ class ColdStressController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Evaluación de Estrés Térmico por Frío';
 
@@ -144,19 +150,39 @@ class ColdStressController extends Controller
                 'puesto_trabajo' => $item->puesto_trabajo ?: 'Operador',
                 'desc_actividades' => $item->desc_actividades ?: '',
                 'temp_c' => $item->temp_c !== null ? (float) $item->temp_c : null,
+                'tr_c' => $item->tr_c !== null ? (float) $item->tr_c : null,
+                'tg_c' => $item->tg_c !== null ? (float) $item->tg_c : null,
                 'hr_percent' => $item->hr_percent !== null ? (float) $item->hr_percent : null,
                 'vel_viento_ms' => $item->vel_viento_ms !== null ? (float) $item->vel_viento_ms : null,
                 'presion_mmhg' => $item->presion_mmhg !== null ? (float) $item->presion_mmhg : null,
-                'metabolismo' => $item->metabolismo ?: 'Metabolismo moderado',
-                'aislamiento' => $item->aislamiento ?: 'Vestimenta térmica estándar',
+                'metabolismo' => $item->metabolismo ?: 'Manos y brazos a ritmo moderado, montaje de piezas ligeras',
+                'metabolismo_wm2' => $item->metabolismo_wm2 !== null ? (float) $item->metabolismo_wm2 : \App\Support\EstresFrio::parseMetabolismoValue($item->metabolismo),
+                'aislamiento' => $item->aislamiento ?: 'Ropa interior, polera, camisa, pantalón, overol aislante, medias largas, zapatos',
+                'aislamiento_clo' => $item->aislamiento_clo !== null ? (float) $item->aislamiento_clo : \App\Support\EstresFrio::parseAislamientoClo($item->aislamiento),
+                'aclimatado' => $item->aclimatado ?: 'Sí',
+                'interior_exterior' => $item->interior_exterior ?: 'Interior',
                 'indice_viento_wci' => $item->indice_viento_wci !== null ? (float) $item->indice_viento_wci : null,
                 'sensacion_termica_c' => $item->sensacion_termica_c !== null ? (float) $item->sensacion_termica_c : null,
                 'nivel_riesgo' => $item->nivel_riesgo ?: 'Bajo',
-                'tiempo_limite_exposicion' => $item->tiempo_limite_exposicion ?: 'Jornada normal',
+                'tiempo_limite_exposicion' => $item->tiempo_limite_exposicion ?: 'Más de 8 h',
+                'ireq_min_clo' => $item->ireq_min_clo !== null ? (float) $item->ireq_min_clo : null,
+                'ireq_neu_clo' => $item->ireq_neu_clo !== null ? (float) $item->ireq_neu_clo : null,
+                'ropa_resultante_clo' => $item->ropa_resultante_clo !== null ? (float) $item->ropa_resultante_clo : null,
+                'ropa_req_min_clo' => $item->ropa_req_min_clo !== null ? (float) $item->ropa_req_min_clo : null,
+                'ropa_req_neu_clo' => $item->ropa_req_neu_clo !== null ? (float) $item->ropa_req_neu_clo : null,
+                'dle_min_min' => $item->dle_min_min !== null ? (int) $item->dle_min_min : null,
+                'dle_neu_min' => $item->dle_neu_min !== null ? (int) $item->dle_neu_min : null,
+                'drec_min' => $item->drec_min !== null ? (int) $item->drec_min : null,
+                'riesgo_viento' => $item->riesgo_viento ?: '—',
+                'riesgo_respiratorio' => $item->riesgo_respiratorio ?: '—',
+                'pa_kpa' => $item->pa_kpa !== null ? (float) $item->pa_kpa : null,
+                'hum_abs_gm3' => $item->hum_abs_gm3 !== null ? (float) $item->hum_abs_gm3 : null,
+                'iso_accion' => $item->iso_accion ?: '',
+                'iso_avisos' => is_array($item->iso_avisos) ? $item->iso_avisos : [],
                 'is_compliant' => (bool) $item->is_compliant,
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '19K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
                 'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'location_description' => $item->location_description ?: '',
@@ -218,15 +244,20 @@ class ColdStressController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'puesto_trabajo' => 'required|string|max:255',
-            'temp_c' => 'required|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::coldStress()), \App\Support\PhysicalRangeRules::messages());
 
         $tempC = (float) $request->input('temp_c');
-        $velViento = $request->filled('vel_viento_ms') ? (float) $request->input('vel_viento_ms') : null;
+        $trC = $request->filled('tr_c') ? (float) $request->input('tr_c') : null;
+        $tgC = $request->filled('tg_c') ? (float) $request->input('tg_c') : null;
+        $hrPct = $request->filled('hr_percent') ? (float) $request->input('hr_percent') : 50.0;
+        $velViento = $request->filled('vel_viento_ms') ? (float) $request->input('vel_viento_ms') : 0.4;
+        $mWm2 = \App\Support\EstresFrio::parseMetabolismoValue($request->input('metabolismo'), $request->filled('metabolismo_wm2') ? (float) $request->input('metabolismo_wm2') : null);
+        $clo = \App\Support\EstresFrio::parseAislamientoClo($request->input('aislamiento'), $request->filled('aislamiento_clo') ? (float) $request->input('aislamiento_clo') : null);
 
-        $eval = self::calculateColdStress($tempC, $velViento);
+        $eval = self::calculateColdStress($tempC, $velViento, $hrPct, $trC, $tgC, $mWm2, $clo);
+        $iso = $eval['iso'] ?? [];
 
         $photoPaths = [];
         if ($request->hasFile('photos')) {
@@ -260,22 +291,42 @@ class ColdStressController extends Controller
         $measurement->desc_actividades = $request->input('desc_actividades');
 
         $measurement->temp_c = $tempC;
+        $measurement->tr_c = $eval['tr_resolved'] ?? ($trC ?? $tempC);
+        $measurement->tg_c = $tgC;
         $measurement->hr_percent = $request->filled('hr_percent') ? (float) $request->input('hr_percent') : null;
         $measurement->vel_viento_ms = $velViento;
         $measurement->presion_mmhg = $request->filled('presion_mmhg') ? (float) $request->input('presion_mmhg') : null;
 
         $measurement->metabolismo = $request->input('metabolismo');
+        $measurement->metabolismo_wm2 = $mWm2;
         $measurement->aislamiento = $request->input('aislamiento');
+        $measurement->aislamiento_clo = $clo;
+        $measurement->aclimatado = $request->input('aclimatado') ?: 'Sí';
+        $measurement->interior_exterior = $request->input('interior_exterior') ?: 'Interior';
 
         $measurement->indice_viento_wci = $eval['wci'];
         $measurement->sensacion_termica_c = $eval['sensacion'];
         $measurement->nivel_riesgo = $eval['riesgo'];
         $measurement->tiempo_limite_exposicion = $eval['tle'];
+        $measurement->ireq_min_clo = isset($iso['minimo']['IREQ_clo']) ? round((float) $iso['minimo']['IREQ_clo'], 2) : null;
+        $measurement->ireq_neu_clo = isset($iso['neutro']['IREQ_clo']) ? round((float) $iso['neutro']['IREQ_clo'], 2) : null;
+        $measurement->ropa_resultante_clo = isset($iso['ropaUsadaResultante_clo']) ? round((float) $iso['ropaUsadaResultante_clo'], 2) : null;
+        $measurement->ropa_req_min_clo = isset($iso['minimo']['ropaBasicaRequerida_clo']) ? round((float) $iso['minimo']['ropaBasicaRequerida_clo'], 2) : null;
+        $measurement->ropa_req_neu_clo = isset($iso['neutro']['ropaBasicaRequerida_clo']) ? round((float) $iso['neutro']['ropaBasicaRequerida_clo'], 2) : null;
+        $measurement->dle_min_min = $iso['dle_min_min'] ?? null;
+        $measurement->dle_neu_min = $iso['dle_neu_min'] ?? null;
+        $measurement->drec_min = $iso['drec_min'] ?? null;
+        $measurement->riesgo_viento = $iso['riesgoViento'] ?? null;
+        $measurement->riesgo_respiratorio = $iso['respiratorio'] ?? null;
+        $measurement->pa_kpa = $iso['auxiliares']['pa_kpa'] ?? null;
+        $measurement->hum_abs_gm3 = $iso['auxiliares']['hum_abs_gm3'] ?? null;
+        $measurement->iso_accion = $iso['accion'] ?? null;
+        $measurement->iso_avisos = $iso['avisos'] ?? [];
         $measurement->is_compliant = $eval['compliant'];
 
         $measurement->latitude = $request->filled('latitude') ? (float) $request->input('latitude') : null;
         $measurement->longitude = $request->filled('longitude') ? (float) $request->input('longitude') : null;
-        $measurement->utm_zone = $request->input('utm_zone', '19K');
+        $measurement->utm_zone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $measurement->latitude !== null ? (float)$measurement->latitude : null, $measurement->longitude !== null ? (float)$measurement->longitude : null);
         $measurement->utm_easting = $request->filled('utm_easting') ? (float) $request->input('utm_easting') : null;
         $measurement->utm_northing = $request->filled('utm_northing') ? (float) $request->input('utm_northing') : null;
         $measurement->location_description = $request->input('location_description');
@@ -307,14 +358,19 @@ class ColdStressController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = ColdStressMeasurement::where('module_id', $module->id)->findOrFail($measurementId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'puesto_trabajo' => 'required|string|max:255',
-            'temp_c' => 'required|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::coldStress()), \App\Support\PhysicalRangeRules::messages());
 
         $tempC = (float) $request->input('temp_c');
-        $velViento = $request->filled('vel_viento_ms') ? (float) $request->input('vel_viento_ms') : null;
-        $eval = self::calculateColdStress($tempC, $velViento);
+        $trC = $request->filled('tr_c') ? (float) $request->input('tr_c') : null;
+        $tgC = $request->filled('tg_c') ? (float) $request->input('tg_c') : null;
+        $hrPct = $request->filled('hr_percent') ? (float) $request->input('hr_percent') : ($measurement->hr_percent ?? 50.0);
+        $velViento = $request->filled('vel_viento_ms') ? (float) $request->input('vel_viento_ms') : ($measurement->vel_viento_ms ?? 0.4);
+        $mWm2 = \App\Support\EstresFrio::parseMetabolismoValue($request->input('metabolismo'), $request->filled('metabolismo_wm2') ? (float) $request->input('metabolismo_wm2') : null);
+        $clo = \App\Support\EstresFrio::parseAislamientoClo($request->input('aislamiento'), $request->filled('aislamiento_clo') ? (float) $request->input('aislamiento_clo') : null);
+        $eval = self::calculateColdStress($tempC, $velViento, $hrPct, $trC, $tgC, $mWm2, $clo);
+        $iso = $eval['iso'] ?? [];
 
         $photoPaths = $measurement->photo_paths ?: [];
         if ($request->hasFile('photos')) {
@@ -369,17 +425,41 @@ class ColdStressController extends Controller
         $measurement->desc_actividades = $request->input('desc_actividades');
 
         $measurement->temp_c = $tempC;
+        $measurement->tr_c = $eval['tr_resolved'] ?? ($trC ?? $tempC);
+        $measurement->tg_c = $tgC;
         $measurement->hr_percent = $request->filled('hr_percent') ? (float) $request->input('hr_percent') : $measurement->hr_percent;
         $measurement->vel_viento_ms = $velViento;
         $measurement->presion_mmhg = $request->filled('presion_mmhg') ? (float) $request->input('presion_mmhg') : $measurement->presion_mmhg;
 
         $measurement->metabolismo = $request->input('metabolismo');
+        $measurement->metabolismo_wm2 = $mWm2;
         $measurement->aislamiento = $request->input('aislamiento');
+        $measurement->aislamiento_clo = $clo;
+        if ($request->filled('aclimatado')) {
+            $measurement->aclimatado = $request->input('aclimatado');
+        }
+        if ($request->filled('interior_exterior')) {
+            $measurement->interior_exterior = $request->input('interior_exterior');
+        }
 
         $measurement->indice_viento_wci = $eval['wci'];
         $measurement->sensacion_termica_c = $eval['sensacion'];
         $measurement->nivel_riesgo = $eval['riesgo'];
         $measurement->tiempo_limite_exposicion = $eval['tle'];
+        $measurement->ireq_min_clo = isset($iso['minimo']['IREQ_clo']) ? round((float) $iso['minimo']['IREQ_clo'], 2) : null;
+        $measurement->ireq_neu_clo = isset($iso['neutro']['IREQ_clo']) ? round((float) $iso['neutro']['IREQ_clo'], 2) : null;
+        $measurement->ropa_resultante_clo = isset($iso['ropaUsadaResultante_clo']) ? round((float) $iso['ropaUsadaResultante_clo'], 2) : null;
+        $measurement->ropa_req_min_clo = isset($iso['minimo']['ropaBasicaRequerida_clo']) ? round((float) $iso['minimo']['ropaBasicaRequerida_clo'], 2) : null;
+        $measurement->ropa_req_neu_clo = isset($iso['neutro']['ropaBasicaRequerida_clo']) ? round((float) $iso['neutro']['ropaBasicaRequerida_clo'], 2) : null;
+        $measurement->dle_min_min = $iso['dle_min_min'] ?? null;
+        $measurement->dle_neu_min = $iso['dle_neu_min'] ?? null;
+        $measurement->drec_min = $iso['drec_min'] ?? null;
+        $measurement->riesgo_viento = $iso['riesgoViento'] ?? null;
+        $measurement->riesgo_respiratorio = $iso['respiratorio'] ?? null;
+        $measurement->pa_kpa = $iso['auxiliares']['pa_kpa'] ?? null;
+        $measurement->hum_abs_gm3 = $iso['auxiliares']['hum_abs_gm3'] ?? null;
+        $measurement->iso_accion = $iso['accion'] ?? null;
+        $measurement->iso_avisos = $iso['avisos'] ?? [];
         $measurement->is_compliant = $eval['compliant'];
 
         if ($request->filled('latitude')) {
@@ -529,5 +609,44 @@ class ColdStressController extends Controller
         $lng = ($zone - 1) * 6 - 180 + 3 + rad2deg($lng);
 
         return ['lat' => round($lat, 6), 'lng' => round($lng, 6)];
+    }
+
+    /**
+     * Vista de Informe Técnico formal de Estrés Térmico por Frío.
+     */
+    public function showReport($moduleId)
+    {
+        $module = MeasurementModule::with(['project.company', 'equipment', 'fieldStaff'])->findOrFail($moduleId);
+        $meta = \App\Support\ModuleReportHelper::resolveHeaderContext($module);
+
+        $rows = $module->coldStressMeasurements()
+            ->orderBy('measurement_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $reportRows = [];
+        foreach ($rows as $idx => $item) {
+            $ok = (bool) $item->is_compliant;
+            $noAplica = $item->temp_c !== null && (float) $item->temp_c > 10.0;
+            $resText = $noAplica ? 'No aplica (ta > 10 °C)' : ($item->nivel_riesgo ?: 'Bajo');
+            $reportRows[] = [
+                ['text' => $item->point_number ?: str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT)],
+                ['text' => $item->measurement_date ? Carbon::parse($item->measurement_date)->format('d/m/Y') : '—'],
+                ['text' => $item->area ?: 'Área Operativa', 'align' => 'left'],
+                ['text' => $item->puesto_trabajo ?: 'Operador', 'align' => 'left'],
+                ['text' => $item->temp_c !== null ? number_format((float) $item->temp_c, 1) : '—'],
+                ['text' => $item->vel_viento_ms !== null ? number_format((float) $item->vel_viento_ms, 2) : '—'],
+                ['text' => $item->hr_percent !== null ? number_format((float) $item->hr_percent, 1) : '—'],
+                ['text' => $item->ireq_min_clo !== null ? number_format((float) $item->ireq_min_clo, 1) : '—'],
+                ['text' => $item->ireq_neu_clo !== null ? number_format((float) $item->ireq_neu_clo, 1) : '—'],
+                ['text' => $item->ropa_resultante_clo !== null ? number_format((float) $item->ropa_resultante_clo, 1) : '—'],
+                ['text' => $item->ropa_req_neu_clo !== null ? number_format((float) $item->ropa_req_neu_clo, 1) : '—'],
+                ['text' => $item->sensacion_termica_c !== null ? number_format((float) $item->sensacion_termica_c, 1) : '—'],
+                ['text' => $item->tiempo_limite_exposicion ?: 'Más de 8 h'],
+                ['html' => '<span class="' . ($noAplica ? '' : ($ok ? 'badge-ok' : 'badge-fail')) . '">' . e($resText) . '</span>'],
+            ];
+        }
+
+        return view('measurements.estres_frios.report', array_merge($meta, compact('module', 'reportRows')));
     }
 }

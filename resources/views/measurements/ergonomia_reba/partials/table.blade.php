@@ -115,17 +115,23 @@
 
                             <!-- 6. Score REBA & Acción -->
                             <td>
+                                @php
+                                    $rebaScoreNum = (int) ($m['score_final'] ?? 1);
+                                    $derivedRisk = $rebaScoreNum <= 1 ? 'Inapreciable' : ($rebaScoreNum <= 3 ? 'Bajo' : ($rebaScoreNum <= 7 ? 'Medio' : ($rebaScoreNum <= 10 ? 'Alto' : 'Muy Alto')));
+                                    $derivedBadge = $rebaScoreNum <= 1 ? 'risk-inapreciable' : ($rebaScoreNum <= 3 ? 'risk-bajo' : ($rebaScoreNum <= 7 ? 'risk-medio' : ($rebaScoreNum <= 10 ? 'risk-alto' : 'risk-muy-alto')));
+                                    $derivedAction = $rebaScoreNum <= 1 ? 'Nivel 0: No es necesaria acción' : ($rebaScoreNum <= 3 ? 'Nivel 1: Puede ser necesaria la acción' : ($rebaScoreNum <= 7 ? 'Nivel 2: Es necesaria la acción' : ($rebaScoreNum <= 10 ? 'Nivel 3: Es necesaria la acción pronto' : 'Nivel 4: Es necesaria la acción de inmediato')));
+                                @endphp
                                 <div style="display: flex; align-items: center; gap: 10px;">
-                                    <div class="reba-score-pill {{ $m['badge_class'] ?? 'risk-medio' }}">
-                                        <span class="reba-score-val">{{ $m['score_final'] ?? 1 }}</span>
+                                    <div class="reba-score-pill {{ $m['badge_class'] ?? $derivedBadge }}">
+                                        <span class="reba-score-val">{{ $rebaScoreNum }}</span>
                                         <span class="reba-score-label">REBA</span>
                                     </div>
                                     <div>
                                         <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">
-                                            Riesgo {{ $m['risk_level'] ?? 'Medio' }}
+                                            Riesgo {{ $m['risk_level'] ?? $derivedRisk }}
                                         </div>
                                         <div style="font-size: 11px; color: #64748b; max-width: 140px; line-height: 1.2;">
-                                            {{ $m['action_level'] ?? 'Es necesaria la acción' }}
+                                            {{ $m['action_level'] ?? $derivedAction }}
                                         </div>
                                     </div>
                                 </div>

@@ -515,7 +515,7 @@ function openViewMeasurementModal(item) {
     // Coordenadas
     document.getElementById('edit_utm_easting').value = item.utm_easting || '';
     document.getElementById('edit_utm_northing').value = item.utm_northing || '';
-    document.getElementById('edit_utm_zone').value = item.utm_zone || '19K';
+    document.getElementById('edit_utm_zone').value = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : '');
     document.getElementById('edit_latitude').value = item.latitude || '';
     document.getElementById('edit_longitude').value = item.longitude || '';
 

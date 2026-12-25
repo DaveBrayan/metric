@@ -110,44 +110,76 @@
                                 <input type="text" name="desc_actividades" id="edit_desc_actividades" class="custom-form-input" disabled placeholder="Ej: Estiba y despacho de productos congelados">
                             </div>
 
-                            <!-- Actividad Metabólica -->
+                            <!-- Actividad Metabólica (Tabla C.1) -->
                             <div class="form-field-group">
-                                <label class="form-field-label" for="edit_metabolismo">Actividad Metabólica <span class="req">*</span></label>
-                                <select name="metabolismo" id="edit_metabolismo" class="custom-form-select" disabled onchange="recalcColdStress('edit')">
-                                    <option value="Metabolismo ligero (115 W)">Ligero (115 W - Inspección / Escritorio)</option>
-                                    <option value="Metabolismo moderado (200 W)">Moderado (200 W - Trabajo manual / Caminata)</option>
-                                    <option value="Metabolismo alto (300 W)">Alto (300 W - Carga pesada / Esfuerzo)</option>
-                                    <option value="Metabolismo muy alto (400 W)">Muy Alto (400 W - Trabajo continuo intenso)</option>
+                                <label class="form-field-label" for="edit_metabolismo">Actividad Metabólica (Tabla C.1) <span class="req">*</span></label>
+                                <select name="metabolismo" id="edit_metabolismo" class="custom-form-select" disabled onchange="syncColdIsoSelectors('edit')">
+                                    @foreach(\App\Support\EstresFrio::ACTIVIDADES as $act)
+                                        <option value="{{ $act['texto'] }}" data-m="{{ $act['M'] }}">
+                                            {{ $act['M'] }} W/m² — {{ $act['texto'] }}
+                                        </option>
+                                    @endforeach
                                 </select>
+                                <input type="hidden" name="metabolismo_wm2" id="edit_metabolismo_wm2" value="140">
                             </div>
 
-                            <!-- Aislamiento Térmico de Vestimenta -->
-                            <div class="form-field-group" style="margin-bottom: 0;">
-                                <label class="form-field-label" for="edit_aislamiento">Aislamiento Vestimenta (clo)</label>
-                                <select name="aislamiento" id="edit_aislamiento" class="custom-form-select" disabled onchange="recalcColdStress('edit')">
-                                    <option value="Vestimenta estándar (1.0 clo)">Ropa normal de trabajo (1.0 clo)</option>
-                                    <option value="Ropa térmica ligera (1.5 clo)">Térmica ligera + guantes (1.5 clo)</option>
-                                    <option value="Traje frigorífico completo (2.5 clo)">Traje térmico frigorífico (2.5 clo)</option>
-                                    <option value="Traje polar extremo (3.5 clo)">Polar extremo con capucha (3.5 clo)</option>
+                            <!-- Aislamiento Térmico de Vestimenta (Tabla C.2) -->
+                            <div class="form-field-group">
+                                <label class="form-field-label" for="edit_aislamiento">Aislamiento Vestimenta (Tabla C.2, clo)</label>
+                                <select name="aislamiento" id="edit_aislamiento" class="custom-form-select" disabled onchange="syncColdIsoSelectors('edit')">
+                                    @foreach(\App\Support\EstresFrio::VESTIMENTA as $vest)
+                                        <option value="{{ $vest['texto'] }}" data-clo="{{ $vest['clo'] }}">
+                                            {{ number_format($vest['clo'], 1) }} clo — {{ $vest['texto'] }}
+                                        </option>
+                                    @endforeach
                                 </select>
+                                <input type="hidden" name="aislamiento_clo" id="edit_aislamiento_clo" value="1.5">
+                            </div>
+
+                            <div class="form-grid-two-cols" style="margin-bottom: 0;">
+                                <div class="form-field-group" style="margin-bottom: 0;">
+                                    <label class="form-field-label" for="edit_aclimatado">Aclimatado</label>
+                                    <select name="aclimatado" id="edit_aclimatado" class="custom-form-select" disabled>
+                                        <option value="Sí">Sí</option>
+                                        <option value="No">No</option>
+                                    </select>
+                                </div>
+                                <div class="form-field-group" style="margin-bottom: 0;">
+                                    <label class="form-field-label" for="edit_interior_exterior">Ambiente</label>
+                                    <select name="interior_exterior" id="edit_interior_exterior" class="custom-form-select" disabled>
+                                        <option value="Interior">Interior / Cámara</option>
+                                        <option value="Exterior">Exterior / Intemperie</option>
+                                    </select>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- COLUMNA 2: Parámetros Termo-Anemométricos & Cálculo WCI -->
+                        <!-- COLUMNA 2: Parámetros Termo-Anemométricos & Cálculo NB/ISO 11079 -->
                         <div class="modal-col-card">
                             <div class="modal-col-heading">
-                                <span>2. Parámetros & Evaluación WCI</span>
+                                <span>2. Parámetros &amp; Evaluación ISO 11079</span>
                             </div>
 
-                            <!-- Temperatura Aire Ta (°C) y Velocidad Viento (m/s) -->
+                            <!-- Temperatura Aire Ta (°C), Tg y Tr -->
                             <div class="form-grid-two-cols">
                                 <div class="form-field-group">
                                     <label class="form-field-label" for="edit_temp_c">T. Aire Ta (°C) <span class="req">*</span></label>
                                     <input type="number" step="0.1" name="temp_c" id="edit_temp_c" class="custom-form-input" required disabled oninput="recalcColdStress('edit')">
                                 </div>
                                 <div class="form-field-group">
-                                    <label class="form-field-label" for="edit_vel_viento_ms">Vel. Viento (m/s)</label>
+                                    <label class="form-field-label" for="edit_vel_viento_ms">Vel. Viento Va (m/s)</label>
                                     <input type="number" step="0.01" min="0" name="vel_viento_ms" id="edit_vel_viento_ms" class="custom-form-input" disabled oninput="recalcColdStress('edit')">
+                                </div>
+                            </div>
+
+                            <div class="form-grid-two-cols">
+                                <div class="form-field-group">
+                                    <label class="form-field-label" for="edit_tg_c">T. Globo Tg (°C)</label>
+                                    <input type="number" step="0.1" name="tg_c" id="edit_tg_c" class="custom-form-input" disabled oninput="recalcColdStress('edit')">
+                                </div>
+                                <div class="form-field-group">
+                                    <label class="form-field-label" for="edit_tr_c">T. Radiante Tr (°C)</label>
+                                    <input type="number" step="0.1" name="tr_c" id="edit_tr_c" class="custom-form-input" disabled oninput="recalcColdStress('edit')">
                                 </div>
                             </div>
 
@@ -155,7 +187,7 @@
                             <div class="form-grid-two-cols">
                                 <div class="form-field-group">
                                     <label class="form-field-label" for="edit_hr_percent">% Humedad Relativa</label>
-                                    <input type="number" step="0.1" min="0" max="100" name="hr_percent" id="edit_hr_percent" class="custom-form-input" disabled>
+                                    <input type="number" step="0.1" min="0" max="100" name="hr_percent" id="edit_hr_percent" class="custom-form-input" disabled oninput="recalcColdStress('edit')">
                                 </div>
                                 <div class="form-field-group">
                                     <label class="form-field-label" for="edit_presion_mmhg">Presión P (mmHg)</label>
@@ -163,26 +195,35 @@
                                 </div>
                             </div>
 
-                            <!-- Previsualización de Cálculos en Vivo de Estrés por Frío -->
+                            <!-- Previsualización NB/ISO 11079 en Vivo -->
                             <div class="calculation-preview-box" style="margin-top: 6px; background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 12px; padding: 12px;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                                    <span style="font-size: 11.5px; font-weight: 800; color: #0284c7; text-transform: uppercase;">Evaluación WCI / Sensación</span>
-                                    <span id="edit_riesgo_badge"><span class="table-compliance-badge badge-cumple"><span>Riesgo Bajo</span></span></span>
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
+                                    <span style="font-size: 11px; font-weight: 800; color: #0284c7; text-transform: uppercase;">NB/ISO 11079 (IREQ / Dlim / Twc)</span>
+                                    <span id="edit_riesgo_badge"><span class="table-compliance-badge badge-cumple"><span>—</span></span></span>
                                 </div>
                                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center;">
                                     <div style="background: #ffffff; padding: 6px 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
-                                        <span style="font-size: 10.5px; color: #64748b; display: block;">Sensación Térmica</span>
-                                        <strong id="edit_sensacion_display" style="font-size: 14px; color: #0284c7;">— °C</strong>
+                                        <span style="font-size: 10px; color: #64748b; display: block;">IREQ Mín / Neutro</span>
+                                        <strong id="edit_ireq_display" style="font-size: 12.5px; color: #0f172a;">— / — clo</strong>
                                     </div>
                                     <div style="background: #ffffff; padding: 6px 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
-                                        <span style="font-size: 10.5px; color: #64748b; display: block;">Índice WCI</span>
-                                        <strong id="edit_wci_display" style="font-size: 14px; color: #0f172a;">—</strong>
+                                        <span style="font-size: 10px; color: #64748b; display: block;">Ropa Real / Req.</span>
+                                        <strong id="edit_ropa_display" style="font-size: 12.5px; color: #0284c7;">— / — clo</strong>
+                                    </div>
+                                    <div style="background: #ffffff; padding: 6px 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
+                                        <span style="font-size: 10px; color: #64748b; display: block;">Enfriamiento Twc</span>
+                                        <strong id="edit_sensacion_display" style="font-size: 13px; color: #0284c7;">— °C</strong>
+                                    </div>
+                                    <div style="background: #ffffff; padding: 6px 8px; border-radius: 8px; border: 1px solid #e0f2fe;">
+                                        <span style="font-size: 10px; color: #64748b; display: block;">Tiempo Máx. Dlim</span>
+                                        <strong id="edit_tle_display" style="font-size: 11.5px; color: #334155;">—</strong>
                                     </div>
                                 </div>
                                 <div style="margin-top: 6px; background: #ffffff; padding: 6px 8px; border-radius: 8px; border: 1px solid #e0f2fe; text-align: center;">
-                                    <span style="font-size: 10px; color: #64748b; display: block;">Tiempo Límite de Exposición (TLE)</span>
-                                    <strong id="edit_tle_display" style="font-size: 11.5px; color: #334155;">Jornada normal con EPP</strong>
+                                    <span style="font-size: 10px; color: #64748b; display: block;">Viento / Respiratorio</span>
+                                    <strong id="edit_wci_display" style="font-size: 11px; color: #334155;">—</strong>
                                 </div>
+                                <div id="edit_iso_avisos_box" style="display: none; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 11px; font-weight: 600;"></div>
                             </div>
 
                             <!-- Observaciones / EPP Térmico -->
@@ -274,8 +315,8 @@
                                 </div>
                                 <div class="form-field-group" style="max-width: 80px;">
                                     <label class="form-field-label" for="edit_utm_zone">Zona</label>
-                                    <input type="text" id="edit_utm_zone" name="utm_zone" class="custom-form-input" placeholder="19K"
-                                        value="19K" disabled oninput="syncUtmToMap('edit')">
+                                    <input type="text" id="edit_utm_zone" name="utm_zone" class="custom-form-input" placeholder="Auto (Ej: 20K)"
+                                        value="" disabled oninput="syncUtmToMap('edit')">
                                 </div>
                             </div>
                             <input type="hidden" name="latitude" id="edit_latitude">

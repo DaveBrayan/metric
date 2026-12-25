@@ -1535,6 +1535,28 @@
             });
         }
 
+        async function ensureImageReady(img) {
+            if (!img) return;
+            if (!img.complete) {
+                await new Promise((resolve) => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        img.removeEventListener('load', done);
+                        img.removeEventListener('error', done);
+                        resolve();
+                    };
+                    img.addEventListener('load', done, { once: true });
+                    img.addEventListener('error', done, { once: true });
+                    setTimeout(done, 4000);
+                });
+            }
+            if (typeof img.decode === 'function') {
+                try { await img.decode(); } catch (_) {}
+            }
+        }
+
         // 12. Normalización Matemática Óptica por Lotes (Zero Layout Thrashing)
         function fixSheetImagesForCanvas(sheet) {
             const revertList = [];
@@ -1714,8 +1736,9 @@
                     throw new Error('La librería html2canvas no está disponible en la página.');
                 }
 
-                // Paso 1: Compresión paralela en memoria de todas las imágenes únicas
+                // Paso 1: Esperar carga inicial de originales y comprimir en memoria de forma paralela
                 const allSheetImages = Array.from(sheetsContainer.querySelectorAll('.sheet-card-item .photo-card-img-box img'));
+                await Promise.all(allSheetImages.map(ensureImageReady));
                 const uniqueSrcs = Array.from(new Set(allSheetImages.map(img => img.src).filter(Boolean)));
 
                 const progressEl = document.getElementById('pdfGenProgressText');
@@ -1737,9 +1760,7 @@
                         img.src = compSrc;
                         imageRestoreList.push(() => { img.src = origSrc; });
                     }
-                    if (img.decode) {
-                        try { await img.decode(); } catch (_) {}
-                    }
+                    await ensureImageReady(img);
                 }
 
                 const pdf = new JsPDF({
@@ -1781,6 +1802,11 @@
                     clonedSheet.style.webkitFontSmoothing = 'antialiased';
                     clonedSheet.style.textRendering = 'optimizeLegibility';
                     sandbox.appendChild(clonedSheet);
+
+                    // Esperar carga/decodificación completa dentro del sandbox antes de medir naturalWidth/Height
+                    const clonedImgs = Array.from(clonedSheet.querySelectorAll('img'));
+                    await Promise.all(clonedImgs.map(ensureImageReady));
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
                     const restoreImages = fixSheetImagesForCanvas(clonedSheet);
                     let canvas;

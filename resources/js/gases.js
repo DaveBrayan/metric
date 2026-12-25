@@ -936,8 +936,8 @@ function openEditMeasurementModal(item) {
     } else {
         if (eInput) eInput.value = '';
         if (nInput) nInput.value = '';
-        if (zInput) zInput.value = '20K';
-        if (disp) disp.textContent = 'E: —, N: —, Z: 20K';
+        if (zInput) zInput.value = '';
+        if (disp) disp.textContent = 'E: —, N: —, Z: —';
     }
 
     initModalMinimap('edit', lat, lng);

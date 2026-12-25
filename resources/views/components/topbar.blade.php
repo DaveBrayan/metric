@@ -29,14 +29,20 @@
             </svg>
         </button>
 
+        @php
+            $topbarUser = Auth::user();
+            $topbarName = $topbarUser ? $topbarUser->name : ($userName ?? 'Usuario');
+            $topbarRole = $topbarUser ? ($topbarUser->role ?? 'Usuario') : ($userRole ?? 'Usuario');
+        @endphp
+
         <!-- User Profile Pill -->
-        <div class="user-pill" onclick="triggerToast('Perfil: {{ $userName ?? 'Reynaldo' }} (Administrador)', '🟢')" title="Perfil y Ajustes de Usuario">
+        <div class="user-pill" onclick="triggerToast('Perfil: {{ $topbarName }} ({{ $topbarRole }})', '🟢')" title="Perfil y Ajustes de Usuario">
             <div class="user-avatar-glow">
-                <span>{{ substr($userName ?? 'Reynaldo', 0, 1) }}</span>
+                <span>{{ substr($topbarName, 0, 1) }}</span>
             </div>
             <div>
-                <span class="user-name-text">{{ $userName ?? 'Reynaldo' }}</span>
-                <span class="user-role-badge">Administrador</span>
+                <span class="user-name-text">{{ $topbarName }}</span>
+                <span class="user-role-badge">{{ $topbarRole }}</span>
             </div>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px;">
                 <polyline points="6 9 12 15 18 9"/>

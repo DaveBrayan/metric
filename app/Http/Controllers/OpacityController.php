@@ -50,10 +50,11 @@ class OpacityController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Emisión de Humos Vehiculares';
 
@@ -128,7 +129,7 @@ class OpacityController extends Controller
                 'is_compliant' => (bool) $item->is_compliant,
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '19K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
                 'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'location_description' => $item->location_description ?: '',
@@ -182,12 +183,12 @@ class OpacityController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'tipo_vehiculo' => 'required|string|max:255',
             'placa' => 'required|string|max:50',
             'measurement_date' => 'nullable|date',
             'limite_normativa' => 'nullable|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::opacity()), \App\Support\PhysicalRangeRules::messages());
 
         $cleanFloat = function($val) {
             if ($val === null || $val === '') return null;
@@ -269,7 +270,7 @@ class OpacityController extends Controller
 
         $measurement->latitude = $request->filled('latitude') ? (float) $request->input('latitude') : null;
         $measurement->longitude = $request->filled('longitude') ? (float) $request->input('longitude') : null;
-        $measurement->utm_zone = $request->input('utm_zone', '19K');
+        $measurement->utm_zone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $measurement->latitude !== null ? (float)$measurement->latitude : null, $measurement->longitude !== null ? (float)$measurement->longitude : null);
         $measurement->utm_easting = $request->filled('utm_easting') ? (float) $request->input('utm_easting') : null;
         $measurement->utm_northing = $request->filled('utm_northing') ? (float) $request->input('utm_northing') : null;
         $measurement->location_description = $request->input('location_description');
@@ -302,12 +303,12 @@ class OpacityController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = OpacityMeasurement::where('module_id', $module->id)->findOrFail($measurementId);
 
-        $request->validate([
+        $request->validate(array_merge([
             'tipo_vehiculo' => 'required|string|max:255',
             'placa' => 'required|string|max:50',
             'measurement_date' => 'nullable|date',
             'limite_normativa' => 'nullable|numeric',
-        ]);
+        ], \App\Support\PhysicalRangeRules::opacity()), \App\Support\PhysicalRangeRules::messages());
 
         $cleanFloat = function($val) {
             if ($val === null || $val === '') return null;
@@ -586,10 +587,11 @@ class OpacityController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Emisión de Humos Vehiculares';
 

@@ -63,10 +63,11 @@ class DosimetryController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
@@ -197,7 +198,7 @@ class DosimetryController extends Controller
                 'location' => $item->location ?: ($lat && $lng ? "{$lat}, {$lng}" : '—'),
                 'latitude' => $lat,
                 'longitude' => $lng,
-                'utm_zone' => $item->utm_zone ?: '20K',
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
                 'utm_easting' => (float)$item->utm_easting,
                 'utm_northing' => (float)$item->utm_northing,
                 'observations' => $item->observations ?: 'Sin observaciones',
@@ -281,19 +282,14 @@ class DosimetryController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
             'area' => 'required|string|max:255',
             'punto_medicion' => 'required|string|max:255',
             'tipo_ruido' => 'required|string|max:100',
-            'tiempo_expos_h' => 'nullable|numeric',
             'ponderacion' => 'nullable|string|max:10',
             'respuesta' => 'nullable|string|max:20',
-            'duracion_medicion_h' => 'nullable|numeric',
-            'nps_max_db' => 'nullable|numeric',
-            'nps_min_db' => 'nullable|numeric',
-            'leq_t_db' => 'required|numeric',
             'location' => 'nullable|string|max:255',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
@@ -304,7 +300,7 @@ class DosimetryController extends Controller
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
             'photos.*' => 'nullable|image|max:15360',
-        ]);
+        ], \App\Support\PhysicalRangeRules::noise(true)), \App\Support\PhysicalRangeRules::messages());
 
         $images = [];
         if ($request->hasFile('photos')) {
@@ -350,7 +346,7 @@ class DosimetryController extends Controller
             'location' => $validated['location'] ?? null,
             'latitude' => $validated['latitude'] ?? null,
             'longitude' => $validated['longitude'] ?? null,
-            'utm_zone' => $validated['utm_zone'] ?? '20K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'image_path' => $images[0] ?? null,
@@ -382,19 +378,14 @@ class DosimetryController extends Controller
     {
         $measurement = DosimetryMeasurement::where('module_id', $moduleId)->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
             'area' => 'required|string|max:255',
             'punto_medicion' => 'required|string|max:255',
             'tipo_ruido' => 'required|string|max:100',
-            'tiempo_expos_h' => 'nullable|numeric',
             'ponderacion' => 'nullable|string|max:10',
             'respuesta' => 'nullable|string|max:20',
-            'duracion_medicion_h' => 'nullable|numeric',
-            'nps_max_db' => 'nullable|numeric',
-            'nps_min_db' => 'nullable|numeric',
-            'leq_t_db' => 'required|numeric',
             'location' => 'nullable|string|max:255',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
@@ -406,7 +397,7 @@ class DosimetryController extends Controller
             'registered_by' => 'nullable|string|max:255',
             'existing_photos' => 'nullable|array',
             'photos.*' => 'nullable|image|max:15360',
-        ]);
+        ], \App\Support\PhysicalRangeRules::noise(true)), \App\Support\PhysicalRangeRules::messages());
 
         $normalizePath = function($url) {
             if (!$url || !is_string($url)) return '';
@@ -676,10 +667,11 @@ class DosimetryController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 

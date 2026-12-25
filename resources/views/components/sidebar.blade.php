@@ -147,6 +147,18 @@
                 </a>
             @endif
 
+            <a href="{{ route('trash.index') }}" class="nav-item-btn {{ request()->routeIs('trash.*') ? 'active' : '' }}" data-tooltip="Papelera de Mediciones">
+                <svg class="nav-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"/>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+                <span class="nav-item-text">Papelera</span>
+                @php $sidebarTrashCount = \App\Http\Controllers\TrashController::totalTrashedCount(); @endphp
+                @if($sidebarTrashCount > 0)
+                    <span class="nav-badge-pill" style="margin-left: auto; font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 20px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;">{{ $sidebarTrashCount }}</span>
+                @endif
+            </a>
+
             <a href="{{ route('settings.index') }}" class="nav-item-btn {{ request()->routeIs('settings.*') ? 'active' : '' }}" data-tooltip="Configuración General">
                 <svg class="nav-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="3"/>

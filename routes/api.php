@@ -61,7 +61,15 @@ Route::post('/modules/{moduleId}/rosa', [MobileApiController::class, 'storeErgon
 Route::delete('/modules/{moduleId}/ergonomia-rosa/{id}', [MobileApiController::class, 'destroyErgonomiaRosaMeasurement']);
 Route::delete('/modules/{moduleId}/rosa/{id}', [MobileApiController::class, 'destroyErgonomiaRosaMeasurement']);
 
-// Monitoreo de Carga de Fuego por Actividad
+// Monitoreo Unificado de Carga de Fuego por Área
+Route::get('/modules/{moduleId}/fire-load', [MobileApiController::class, 'getFireLoadMeasurements']);
+Route::get('/modules/{moduleId}/carga-fuego', [MobileApiController::class, 'getFireLoadMeasurements']);
+Route::post('/modules/{moduleId}/fire-load', [MobileApiController::class, 'storeFireLoadMeasurement']);
+Route::post('/modules/{moduleId}/carga-fuego', [MobileApiController::class, 'storeFireLoadMeasurement']);
+Route::delete('/modules/{moduleId}/fire-load/{id}', [MobileApiController::class, 'destroyFireLoadMeasurement']);
+Route::delete('/modules/{moduleId}/carga-fuego/{id}', [MobileApiController::class, 'destroyFireLoadMeasurement']);
+
+// Compatibilidad legacy: Carga de Fuego por Actividad / Peso
 Route::get('/modules/{moduleId}/fire-activity', [MobileApiController::class, 'getFireActivityMeasurements']);
 Route::get('/modules/{moduleId}/carga-fuego-actividad', [MobileApiController::class, 'getFireActivityMeasurements']);
 Route::post('/modules/{moduleId}/fire-activity', [MobileApiController::class, 'storeFireActivityMeasurement']);

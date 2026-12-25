@@ -27,7 +27,7 @@
                     Control inteligente, monitoreo y analítica <span class="cyan-highlight">en tiempo real</span>.
                 </h1>
 
-                <!-- Live Telemetry Badges with SVG Vector Icons -->
+                <!-- Institutional Feature Highlights -->
                 <div class="hero-telemetry-grid">
                     <div class="telemetry-card">
                         <div class="telemetry-icon-box lime">
@@ -36,8 +36,8 @@
                             </svg>
                         </div>
                         <div>
-                            <div class="telemetry-metric-val">99.98%</div>
-                            <div class="telemetry-metric-lbl">Disponibilidad en Planta</div>
+                            <div class="telemetry-metric-val">NB / ISO</div>
+                            <div class="telemetry-metric-lbl">Cálculos Normativos Trazables</div>
                         </div>
                     </div>
 
@@ -48,8 +48,8 @@
                             </svg>
                         </div>
                         <div>
-                            <div class="telemetry-metric-val">+4,280</div>
-                            <div class="telemetry-metric-lbl">Mediciones en Vivo / seg</div>
+                            <div class="telemetry-metric-val">Campo &amp; Web</div>
+                            <div class="telemetry-metric-lbl">Sincronización Unificada</div>
                         </div>
                     </div>
                 </div>
@@ -83,6 +83,12 @@
                     <p>Ingresa tus credenciales para acceder a la plataforma corporativa.</p>
                 </div>
 
+                @if (session('status'))
+                    <div style="margin-bottom: 14px; padding: 11px 14px; border-radius: 10px; background: #ecfdf5; border: 1px solid #86efac; color: #166534; font-size: 13px; font-weight: 600;">
+                        {{ session('status') }}
+                    </div>
+                @endif
+
                 @if ($errors->any())
                     <div class="auth-error-banner">
                         <span>⚠️</span>
@@ -108,8 +114,8 @@
                                 id="emailInput" 
                                 name="email" 
                                 class="auth-text-input" 
-                                placeholder="tu-correo@pachabol.com" 
-                                value="{{ old('email', 'admin@pachabol.com') }}" 
+                                placeholder="correo@empresa.com" 
+                                value="{{ old('email') }}" 
                                 required 
                                 autocomplete="email"
                             >
@@ -159,9 +165,9 @@
                             <input type="checkbox" name="remember" id="rememberMe" checked>
                             <span>Recordar sesión</span>
                         </label>
-                        <a href="javascript:void(0)" onclick="triggerToast('Enlace de restablecimiento enviado a soporte', '📩')" class="link-forgot-pass">
+                        <button type="button" onclick="openForgotPasswordModal()" class="link-forgot-pass" style="background: none; border: none; padding: 0; cursor: pointer; font-family: inherit;">
                             ¿Olvidaste tu contraseña?
-                        </a>
+                        </button>
                     </div>
 
                     <!-- Submit Button -->
@@ -181,4 +187,39 @@
         </section>
     </div>
 </div>
+
+<!-- Modal Solicitud Real de Restablecimiento -->
+<div id="forgotPasswordModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 9999; align-items: center; justify-content: center; padding: 16px;">
+    <div style="background: #ffffff; border-radius: 16px; max-width: 420px; width: 100%; padding: 24px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+            <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: #0f172a;">Restablecer Contraseña</h3>
+            <button type="button" onclick="closeForgotPasswordModal()" style="background: none; border: none; font-size: 18px; color: #64748b; cursor: pointer;">&times;</button>
+        </div>
+        <p style="margin: 0 0 14px 0; font-size: 13px; color: #475569; line-height: 1.45;">
+            Ingresa tu correo corporativo registrado. Se registrará una solicitud verificada para que el Administrador restablezca tu acceso.
+        </p>
+        <form method="POST" action="{{ route('login.forgot') }}">
+            @csrf
+            <div style="margin-bottom: 14px;">
+                <label for="forgot_email_input" style="display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 6px;">Correo Registrado</label>
+                <input type="email" id="forgot_email_input" name="email" required value="{{ old('email') }}" placeholder="usuario@empresa.com"
+                    style="width: 100%; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 13.5px; box-sizing: border-box;">
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" onclick="closeForgotPasswordModal()" style="padding: 9px 14px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #475569; font-weight: 700; font-size: 13px; cursor: pointer;">Cancelar</button>
+                <button type="submit" style="padding: 9px 16px; border-radius: 9px; border: none; background: #0284c7; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer;">Enviar Solicitud</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+    function openForgotPasswordModal() {
+        const el = document.getElementById('forgotPasswordModal');
+        if (el) el.style.display = 'flex';
+    }
+    function closeForgotPasswordModal() {
+        const el = document.getElementById('forgotPasswordModal');
+        if (el) el.style.display = 'none';
+    }
+</script>
 @endsection

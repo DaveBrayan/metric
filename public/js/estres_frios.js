@@ -248,7 +248,11 @@ function applyEditModeState(isEditing) {
         'edit_desc_actividades',
         'edit_metabolismo',
         'edit_aislamiento',
+        'edit_aclimatado',
+        'edit_interior_exterior',
         'edit_temp_c',
+        'edit_tg_c',
+        'edit_tr_c',
         'edit_vel_viento_ms',
         'edit_hr_percent',
         'edit_presion_mmhg',
@@ -316,13 +320,43 @@ function openViewMeasurementModal(item) {
     setVal('edit_area', item.area || '');
     setVal('edit_puesto_trabajo', item.puesto_trabajo || '');
     setVal('edit_desc_actividades', item.desc_actividades || '');
-    setVal('edit_metabolismo', item.metabolismo || 'Metabolismo moderado (200 W)');
-    setVal('edit_aislamiento', item.aislamiento || 'Traje frigorífico completo (2.5 clo)');
+    setVal('edit_aclimatado', item.aclimatado || 'Sí');
+    setVal('edit_interior_exterior', item.interior_exterior || 'Interior');
+
+    const selMet = document.getElementById('edit_metabolismo');
+    if (selMet) {
+        let matched = false;
+        for (let i = 0; i < selMet.options.length; i++) {
+            const opt = selMet.options[i];
+            if (opt.value === item.metabolismo || (item.metabolismo_wm2 && Number(opt.dataset.m) === Number(item.metabolismo_wm2))) {
+                selMet.selectedIndex = i;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) selMet.selectedIndex = 3;
+    }
+    const selAis = document.getElementById('edit_aislamiento');
+    if (selAis) {
+        let matched = false;
+        for (let i = 0; i < selAis.options.length; i++) {
+            const opt = selAis.options[i];
+            if (opt.value === item.aislamiento || (item.aislamiento_clo && Math.abs(Number(opt.dataset.clo) - Number(item.aislamiento_clo)) < 0.05)) {
+                selAis.selectedIndex = i;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) selAis.selectedIndex = 9;
+    }
+    syncColdIsoSelectors('edit', false);
 
     setVal('edit_measurement_date', item.date_raw || item.measurement_date || '');
     setVal('edit_measurement_time', item.time_raw || item.measurement_time || '');
 
     setVal('edit_temp_c', item.temp_c);
+    setVal('edit_tg_c', item.tg_c);
+    setVal('edit_tr_c', item.tr_c);
     setVal('edit_vel_viento_ms', item.vel_viento_ms);
     setVal('edit_hr_percent', item.hr_percent);
     setVal('edit_presion_mmhg', item.presion_mmhg);
@@ -370,24 +404,16 @@ function openViewMeasurementModal(item) {
     // Coordenadas UTM y Lat/Lng
     let lat = (item.latitude !== null && item.latitude !== '') ? parseFloat(item.latitude) : NaN;
     let lng = (item.longitude !== null && item.longitude !== '') ? parseFloat(item.longitude) : NaN;
-    let utmZone = item.utm_zone || '19K';
+    let utmZone = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "";
     let utmEasting = (item.utm_easting !== null && item.utm_easting !== '') ? parseFloat(item.utm_easting) : NaN;
     let utmNorthing = (item.utm_northing !== null && item.utm_northing !== '') ? parseFloat(item.utm_northing) : NaN;
 
-    if (isNaN(utmEasting) || isNaN(utmNorthing)) {
-        if (!isNaN(lat) && !isNaN(lng)) {
-            const u = latLngToUTM(lat, lng);
-            utmEasting = u.easting;
-            utmNorthing = u.northing;
-            utmZone = u.zone;
-        } else {
-            utmEasting = 218468.0;
-            utmNorthing = 7627234.0;
-            const pos = utmToLatLng(utmEasting, utmNorthing, utmZone);
-            lat = pos.lat;
-            lng = pos.lng;
-        }
-    } else if (isNaN(lat) || isNaN(lng)) {
+    if ((isNaN(utmEasting) || isNaN(utmNorthing)) && !isNaN(lat) && !isNaN(lng)) {
+        const u = latLngToUTM(lat, lng);
+        utmEasting = u.easting;
+        utmNorthing = u.northing;
+        utmZone = u.zone;
+    } else if ((isNaN(lat) || isNaN(lng)) && !isNaN(utmEasting) && !isNaN(utmNorthing) && utmZone) {
         const pos = utmToLatLng(utmEasting, utmNorthing, utmZone);
         lat = pos.lat;
         lng = pos.lng;
@@ -426,69 +452,99 @@ function closeEditMeasurementModal() {
 }
 
 // =========================================================================
-// 5. CÁLCULO EN VIVO DE ÍNDICE DE ENFRIAMIENTO (WCI), SENSACIÓN Y TLE
+// 5. CÁLCULO EN VIVO SEGÚN NB/ISO 11079:2018 (IREQ / Dlim / Twc)
 // =========================================================================
+function syncColdIsoSelectors(prefix, triggerRecalc = true) {
+    const selMet = document.getElementById(`${prefix}_metabolismo`);
+    const hidM = document.getElementById(`${prefix}_metabolismo_wm2`);
+    if (selMet && hidM && selMet.selectedIndex >= 0) {
+        const opt = selMet.options[selMet.selectedIndex];
+        hidM.value = opt?.dataset?.m || '140';
+    }
+    const selAis = document.getElementById(`${prefix}_aislamiento`);
+    const hidClo = document.getElementById(`${prefix}_aislamiento_clo`);
+    if (selAis && hidClo && selAis.selectedIndex >= 0) {
+        const opt = selAis.options[selAis.selectedIndex];
+        hidClo.value = opt?.dataset?.clo || '1.5';
+    }
+    if (triggerRecalc) recalcColdStress(prefix);
+}
+
 function recalcColdStress(prefix) {
     const tVal = document.getElementById(`${prefix}_temp_c`)?.value;
+    const tgVal = document.getElementById(`${prefix}_tg_c`)?.value;
+    const trVal = document.getElementById(`${prefix}_tr_c`)?.value;
     const vVal = document.getElementById(`${prefix}_vel_viento_ms`)?.value;
+    const hrVal = document.getElementById(`${prefix}_hr_percent`)?.value;
+    const mWm2 = parseFloat(document.getElementById(`${prefix}_metabolismo_wm2`)?.value) || 140;
+    const clo = parseFloat(document.getElementById(`${prefix}_aislamiento_clo`)?.value) || 1.5;
 
     const tempC = (tVal !== '' && tVal !== undefined && !isNaN(tVal)) ? parseFloat(tVal) : null;
-    const velViento = (vVal !== '' && vVal !== undefined && !isNaN(vVal)) ? parseFloat(vVal) : 0.2;
+    const va = (vVal !== '' && vVal !== undefined && !isNaN(vVal)) ? parseFloat(vVal) : 0.4;
+    const hr = (hrVal !== '' && hrVal !== undefined && !isNaN(hrVal)) ? parseFloat(hrVal) : 50;
 
-    const dispWci = document.getElementById(`${prefix}_wci_display`);
+    const dispIreq = document.getElementById(`${prefix}_ireq_display`);
+    const dispRopa = document.getElementById(`${prefix}_ropa_display`);
     const dispSensacion = document.getElementById(`${prefix}_sensacion_display`);
     const dispTle = document.getElementById(`${prefix}_tle_display`);
+    const dispWci = document.getElementById(`${prefix}_wci_display`);
     const badgeRiesgo = document.getElementById(`${prefix}_riesgo_badge`);
+    const avisosBox = document.getElementById(`${prefix}_iso_avisos_box`);
 
-    if (tempC === null) {
-        if (dispWci) dispWci.textContent = '—';
+    if (tempC === null || typeof window.EstresFrio === 'undefined') {
+        if (dispIreq) dispIreq.textContent = '— / — clo';
+        if (dispRopa) dispRopa.textContent = '— / — clo';
         if (dispSensacion) dispSensacion.textContent = '— °C';
-        if (dispTle) dispTle.textContent = 'Jornada normal con EPP';
+        if (dispTle) dispTle.textContent = '—';
+        if (dispWci) dispWci.textContent = '—';
+        if (avisosBox) avisosBox.style.display = 'none';
         if (badgeRiesgo) badgeRiesgo.innerHTML = `<span class="table-compliance-badge" style="background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;"><span>PENDIENTE</span></span>`;
         return;
     }
 
-    const v = velViento > 0 ? velViento : 0.2;
-    // Fórmula WCI Siple & Passel
-    const wci = (10.45 + 10.0 * Math.sqrt(v) - v) * (33.0 - tempC);
-
-    const vKmh = v * 3.6;
-    let sensacion = tempC;
-    if (vKmh > 4.8 && tempC <= 10.0) {
-        sensacion = 13.12 + 0.6215 * tempC - 11.37 * Math.pow(vKmh, 0.16) + 0.3965 * tempC * Math.pow(vKmh, 0.16);
-    } else {
-        sensacion = tempC - (v * 1.2);
+    let tr = (trVal !== '' && trVal !== undefined && !isNaN(trVal)) ? parseFloat(trVal) : null;
+    if (tr === null && tgVal !== '' && tgVal !== undefined && !isNaN(tgVal)) {
+        tr = window.EstresFrio.trDesdeGlobo(parseFloat(tgVal), tempC, va);
     }
 
-    let riesgo = 'Riesgo Bajo';
-    let tle = 'Jornada continua con EPP estándar';
-    let isCompliant = true;
+    const r = window.EstresFrio.calcularEstresFrio({
+        ta: tempC,
+        tr: tr === null ? tempC : tr,
+        va: va,
+        hr: hr,
+        M: mWm2,
+        clo: clo,
+        W: 0,
+        ap: 8,
+        vw: 0
+    });
 
-    if (wci < 1000) {
-        riesgo = 'Riesgo Bajo';
-        tle = 'Jornada continua con EPP estándar';
-    } else if (wci < 1200) {
-        riesgo = 'Moderado';
-        tle = '45 a 60 min de labor / 10 min calentamiento';
-    } else if (wci < 1400) {
-        riesgo = 'Alto';
-        tle = 'Máximo 30 min continuo / Ropa certificada';
-        isCompliant = false;
-    } else {
-        riesgo = 'Crítico / Severo';
-        tle = 'Máximo 15 min / Prohibido trabajo en solitario';
-        isCompliant = false;
+    const noAplica = tempC > 10;
+    if (dispIreq) dispIreq.textContent = `${r.minimo.IREQ_clo.toFixed(1)} / ${r.neutro.IREQ_clo.toFixed(1)} clo`;
+    if (dispRopa) dispRopa.textContent = `${r.ropaUsadaResultante_clo.toFixed(1)} / ${r.neutro.ropaBasicaRequerida_clo.toFixed(1)} clo`;
+    if (dispSensacion) dispSensacion.textContent = r.twc_C !== null ? `${r.twc_C.toFixed(1)} °C` : `${tempC.toFixed(1)} °C`;
+    if (dispTle) dispTle.textContent = noAplica ? 'No aplica (ta > 10 °C)' : r.tiempoMaximoExposicion;
+    if (dispWci) dispWci.textContent = noAplica ? 'No aplica' : `${r.riesgoViento} · ${r.respiratorio}`;
+
+    if (avisosBox) {
+        if (r.avisos && r.avisos.length > 0) {
+            avisosBox.style.display = 'block';
+            avisosBox.innerHTML = r.avisos.map(a => `<div>• ${a}</div>`).join('');
+        } else {
+            avisosBox.style.display = 'none';
+            avisosBox.innerHTML = '';
+        }
     }
-
-    if (dispWci) dispWci.textContent = `${wci.toFixed(0)} W/m²`;
-    if (dispSensacion) dispSensacion.textContent = `${sensacion.toFixed(1)} °C`;
-    if (dispTle) dispTle.textContent = tle;
 
     if (badgeRiesgo) {
-        if (isCompliant) {
-            badgeRiesgo.innerHTML = `<span class="table-compliance-badge badge-cumple"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg><span>${riesgo.toUpperCase()}</span></span>`;
+        if (noAplica) {
+            badgeRiesgo.innerHTML = `<span class="table-compliance-badge" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;"><span>NO APLICA (ta &gt; 10 °C)</span></span>`;
+        } else if (r.evaluacion === 'Ropa adecuada') {
+            badgeRiesgo.innerHTML = `<span class="table-compliance-badge badge-cumple"><span>ROPA ADECUADA</span></span>`;
+        } else if (r.evaluacion === 'Ropa más que suficiente') {
+            badgeRiesgo.innerHTML = `<span class="table-compliance-badge" style="background:#fef9c3;color:#854d0e;border:1px solid #fde047;"><span>MÁS QUE SUFICIENTE</span></span>`;
         } else {
-            badgeRiesgo.innerHTML = `<span class="table-compliance-badge badge-nocumple"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>${riesgo.toUpperCase()}</span></span>`;
+            badgeRiesgo.innerHTML = `<span class="table-compliance-badge badge-nocumple"><span>ROPA INSUFICIENTE</span></span>`;
         }
     }
 }
@@ -2306,6 +2362,117 @@ async function downloadColdStressExcel() {
     window.URL.revokeObjectURL(url);
 }
 
+async function downloadColdStressRawExcel() {
+    if (typeof ExcelJS === 'undefined') {
+        alert('ExcelJS se está cargando. Por favor reintenta en unos segundos.');
+        return;
+    }
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Datos Crudos ISO 11079');
+    const hdr = window.TECHNICAL_HEADER_DATA || {};
+
+    ws.columns = [
+        { header: 'N°', key: 'num', width: 6 },
+        { header: 'PROYECTO / INSTALACIÓN', key: 'proyecto', width: 26 },
+        { header: 'MÓDULO', key: 'modulo', width: 24 },
+        { header: 'FECHA', key: 'fecha', width: 12 },
+        { header: 'HORA', key: 'hora', width: 10 },
+        { header: 'TÉCNICO', key: 'tecnico', width: 20 },
+        { header: 'ÁREA', key: 'area', width: 20 },
+        { header: 'PUESTO', key: 'puesto', width: 22 },
+        { header: 'ACTIVIDAD (TEXTO)', key: 'actividad', width: 32 },
+        { header: 'M (W/m²)', key: 'm_wm2', width: 11 },
+        { header: 'VESTIMENTA (TEXTO)', key: 'vestimenta', width: 32 },
+        { header: 'Icl VEST (clo)', key: 'clo', width: 13 },
+        { header: 'ACLIMATADO', key: 'aclimatado', width: 12 },
+        { header: 'INT / EXT', key: 'int_ext', width: 13 },
+        { header: 'Ta (°C)', key: 'ta_c', width: 10 },
+        { header: 'Tg (°C)', key: 'tg_c', width: 10 },
+        { header: 'Tr (°C)', key: 'tr_c', width: 10 },
+        { header: 'HR (%)', key: 'hr_pct', width: 10 },
+        { header: 'Va (m/s)', key: 'va_ms', width: 11 },
+        { header: 'PRESIÓN (mmHg)', key: 'presion', width: 14 },
+        { header: 'Pa (kPa)', key: 'pa_kpa', width: 11 },
+        { header: 'HUM. ABS. (g/m³)', key: 'hum_abs', width: 15 },
+        { header: 'IREQ MÍN (clo)', key: 'ireq_min', width: 14 },
+        { header: 'IREQ NEU (clo)', key: 'ireq_neu', width: 14 },
+        { header: 'Iclo,r MÍN (clo)', key: 'iclo_r_min', width: 14 },
+        { header: 'Iclo,r NEU (clo)', key: 'iclo_r_neu', width: 14 },
+        { header: 'DLE MÍN (min)', key: 'dle_min', width: 13 },
+        { header: 'DLE NEU (min)', key: 'dle_neu', width: 13 },
+        { header: 'Drec (min)', key: 'drec_min', width: 12 },
+        { header: 'Twc (°C)', key: 'twc_c', width: 11 },
+        { header: 'ESTADO FRÍO (ISO)', key: 'estado_frio', width: 22 },
+        { header: 'ESTADO VIENTO (Twc)', key: 'estado_wci', width: 24 },
+        { header: 'ESTE (E)', key: 'easting', width: 14 },
+        { header: 'NORTE (N)', key: 'northing', width: 14 },
+        { header: 'ZONA UTM', key: 'utm_zone', width: 11 },
+        { header: 'EQUIPO', key: 'equipo', width: 22 },
+        { header: 'MARCA / MODELO / SERIE', key: 'eq_meta', width: 26 },
+        { header: 'OBSERVACIONES', key: 'observations', width: 28 },
+        { header: 'FOTOS (URLS)', key: 'fotos', width: 32 },
+    ];
+
+    ws.getRow(1).height = 24;
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    ws.getRow(1).font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    ws.getRow(1).alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+
+    ALL_MEASUREMENTS_DATA.forEach((m, idx) => {
+        ws.addRow({
+            num: m.point_number || (idx + 1),
+            proyecto: hdr.installationName || '',
+            modulo: hdr.monitoringType || 'Estrés por Frío NB/ISO 11079',
+            fecha: m.date_formatted || m.date_raw || '',
+            hora: m.time_raw || '',
+            tecnico: m.staff_name || '',
+            area: m.area || '',
+            puesto: m.puesto_trabajo || '',
+            actividad: m.metabolismo || '',
+            m_wm2: m.metabolismo_wm2 ?? '',
+            vestimenta: m.aislamiento || '',
+            clo: m.aislamiento_clo ?? '',
+            aclimatado: m.aclimatado || '',
+            int_ext: m.interior_exterior || '',
+            ta_c: m.temp_c ?? '',
+            tg_c: m.tg_c ?? '',
+            tr_c: m.tr_c ?? '',
+            hr_pct: m.hr_percent ?? '',
+            va_ms: m.vel_viento_ms ?? '',
+            presion: m.presion_mmhg ?? '',
+            pa_kpa: m.pa_kpa ?? '',
+            hum_abs: m.hum_abs_gm3 ?? '',
+            ireq_min: m.ireq_min_clo ?? '',
+            ireq_neu: m.ireq_neu_clo ?? '',
+            iclo_r_min: m.ropa_req_min_clo ?? '',
+            iclo_r_neu: m.ropa_req_neu_clo ?? '',
+            dle_min: m.dle_min_min ?? '',
+            dle_neu: m.dle_neu_min ?? '',
+            drec_min: m.drec_min ?? '',
+            twc_c: m.sensacion_termica_c ?? '',
+            estado_frio: (m.temp_c !== null && Number(m.temp_c) > 10) ? 'No aplica (ta > 10 °C)' : (m.nivel_riesgo || ''),
+            estado_wci: m.riesgo_viento || '',
+            easting: m.utm_easting ?? '',
+            northing: m.utm_northing ?? '',
+            utm_zone: m.utm_zone || '',
+            equipo: hdr.equipmentName || '',
+            eq_meta: [hdr.equipmentBrand, hdr.equipmentModel, hdr.equipmentSerial].filter(Boolean).join(' / '),
+            observations: m.observations || '',
+            fotos: Array.isArray(m.photos) ? m.photos.join(' | ') : '',
+        });
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Datos_Crudos_Estres_Frio_ISO11079_Modulo_${MODULE_ID}.xlsx`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+}
+
 // =========================================================================
 // 11. EXPOSICIÓN GLOBAL A WINDOW
 // =========================================================================
@@ -2317,6 +2484,7 @@ window.closeEditMeasurementModal = closeEditMeasurementModal;
 window.applyEditModeState = applyEditModeState;
 window.toggleModalEditMode = toggleModalEditMode;
 window.recalcColdStress = recalcColdStress;
+window.syncColdIsoSelectors = syncColdIsoSelectors;
 window.captureCoordinatesGPS = captureCoordinatesGPS;
 window.syncUtmToMap = syncUtmToMap;
 window.autoSaveHeaderField = autoSaveHeaderField;
@@ -2340,6 +2508,7 @@ window.openPhotoReportModal = openPhotoReportModal;
 window.closePhotoReportModal = closePhotoReportModal;
 window.confirmDeleteMeasurement = confirmDeleteMeasurement;
 window.downloadColdStressExcel = downloadColdStressExcel;
+window.downloadColdStressRawExcel = downloadColdStressRawExcel;
 window.slidePhotoNav = slidePhotoNav;
 window.selectSlidePhoto = selectSlidePhoto;
 window.deleteActivePhoto = deleteActivePhoto;

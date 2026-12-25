@@ -48,10 +48,11 @@ class ContaminantesQuimicosController extends Controller
         }
 
         // Fechas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Contaminantes Químicos (Gases, Vapores y Polvos)';
 
@@ -191,11 +192,11 @@ class ContaminantesQuimicosController extends Controller
                 'raw_images' => $rawImages,
                 'images_count' => count($imagesUrls),
                 'location' => $item->location ?: ($lat && $lng ? "{$lat}, {$lng}" : '—'),
-                'latitude' => $lat ?? -16.5034,
-                'longitude' => $lng ?? -68.1324,
-                'utm_zone' => $item->utm_zone ?: '19K',
-                'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : 592450.0,
-                'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : 8175320.0,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat, $lng),
+                'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
+                'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                 'observations' => $item->observations ?: 'Sin observaciones registradas.',
                 'registered_by' => $item->staff ? $item->staff->name : ($item->registered_by ?: ($currentUser ? $currentUser->name : 'Técnico')),
                 'staff_id' => $item->staff_id,
@@ -307,7 +308,7 @@ class ContaminantesQuimicosController extends Controller
             'presion_hpa' => $validated['presion_hpa'] ?? null,
             'q_inicial_lmin' => $validated['q_inicial_lmin'] ?? null,
             'q_final_lmin' => $validated['q_final_lmin'] ?? null,
-            'utm_zone' => $validated['utm_zone'] ?? '19K',
+            'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, isset($validated['latitude']) ? (float)$validated['latitude'] : null, isset($validated['longitude']) ? (float)$validated['longitude'] : null),
             'utm_easting' => $validated['utm_easting'] ?? null,
             'utm_northing' => $validated['utm_northing'] ?? null,
             'latitude' => $validated['latitude'] ?? null,
@@ -520,5 +521,48 @@ class ContaminantesQuimicosController extends Controller
         $lng = $longOrigin + rad2deg($lng);
 
         return ['lat' => round($lat, 7), 'lng' => round($lng, 7)];
+    }
+
+    /**
+     * Vista de Informe Técnico formal de Contaminantes Químicos.
+     */
+    public function showReport($moduleId)
+    {
+        $module = MeasurementModule::with(['project.company', 'equipment', 'fieldStaff'])->findOrFail($moduleId);
+        $meta = \App\Support\ModuleReportHelper::resolveHeaderContext($module);
+
+        $rows = ContaminantesQuimicosMeasurement::where('module_id', $module->id)
+            ->orderBy('measurement_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $reportRows = [];
+        foreach ($rows as $idx => $item) {
+            $masaIni = (float) ($item->masa_inicial_filtro_mg ?? 0);
+            $masaFin = (float) ($item->masa_final_filtro_mg ?? 0);
+            $masaNeta = max(0.0, round($masaFin - $masaIni, 4));
+            $qIni = (float) ($item->q_inicial_lmin ?? 0);
+            $qFin = (float) ($item->q_final_lmin ?? 0);
+            $qProm = ($qIni > 0 && $qFin > 0) ? round(($qIni + $qFin) / 2, 3) : ($qIni ?: $qFin);
+            $mins = (int) ($item->tiempo_muestreo_min ?? 0);
+            $vol = ($qProm > 0 && $mins > 0) ? round(($qProm * $mins) / 1000, 4) : 0.0;
+            $conc = ($vol > 0 && $masaNeta > 0) ? round($masaNeta / $vol, 4) : 0.0;
+
+            $reportRows[] = [
+                ['text' => $item->point_number ?: str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT)],
+                ['text' => $item->measurement_date ? Carbon::parse($item->measurement_date)->format('d/m/Y') : '—'],
+                ['text' => $item->area ?: 'General', 'align' => 'left'],
+                ['text' => $item->punto_medicion ?: 'Punto de Muestreo', 'align' => 'left'],
+                ['text' => $item->trabajador_nombre ?: '—', 'align' => 'left'],
+                ['text' => $mins ?: '—'],
+                ['text' => $qProm > 0 ? number_format($qProm, 2) : '—'],
+                ['text' => $vol > 0 ? number_format($vol, 4) : '—'],
+                ['text' => number_format($masaNeta, 4)],
+                ['text' => number_format($conc, 4)],
+                ['text' => $item->observations ?: '—', 'align' => 'left'],
+            ];
+        }
+
+        return view('measurements.contaminantes_quimicos.report', array_merge($meta, compact('module', 'reportRows')));
     }
 }

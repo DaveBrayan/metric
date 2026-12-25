@@ -55,10 +55,11 @@ class RuidoOcupacionalController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento Perimetral';
 
@@ -163,7 +164,7 @@ class RuidoOcupacionalController extends Controller
         'registered_by' => $registeredBy,
         'latitude' => $lat,
         'longitude' => $lng,
-        'utm_zone' => $item->utm_zone ?: '19K',
+        'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $lat ?? ($item->latitude !== null ? (float)$item->latitude : null), $lng ?? ($item->longitude !== null ? (float)$item->longitude : null)),
         'utm_easting' => $item->utm_easting ? (float)$item->utm_easting : null,
         'utm_northing' => $item->utm_northing ? (float)$item->utm_northing : null,
         'location' => $item->location ?: '',
@@ -234,7 +235,7 @@ class RuidoOcupacionalController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string',
 
@@ -248,7 +249,7 @@ class RuidoOcupacionalController extends Controller
             // Parámetros del sonómetro
             'ponderacion' => 'nullable|string|max:10',
             'respuesta' => 'nullable|string|max:10',
-            'tiempo_expos_h' => 'required|numeric|min:0.1',
+            'tiempo_expos_h' => 'required|numeric|between:0.05,24',
 
             // Mediciones NPS (JSON array)
             'mediciones_db' => 'nullable|string',
@@ -256,7 +257,7 @@ class RuidoOcupacionalController extends Controller
             // Protección auditiva
             'uso_protectores' => 'nullable',
             'tipo_protector' => 'nullable|string|max:255',
-            'nrr_db' => 'nullable|numeric',
+            'nrr_db' => 'nullable|numeric|between:0,50',
 
             // Ubicación y documentación
             'latitude' => 'nullable|numeric',
@@ -269,7 +270,7 @@ class RuidoOcupacionalController extends Controller
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string',
             'photos.*' => 'nullable|image|max:10240',
-        ]);
+        ], []), \App\Support\PhysicalRangeRules::messages());
 
         // Parse mediciones array from JSON
         $medicionesRaw = $request->input('mediciones_db', '[]');
@@ -329,7 +330,7 @@ class RuidoOcupacionalController extends Controller
 
         $m->latitude = $validated['latitude'] ?? null;
         $m->longitude = $validated['longitude'] ?? null;
-        $m->utm_zone = $validated['utm_zone'] ?? '19K';
+        $m->utm_zone = \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, $m->latitude !== null ? (float)$m->latitude : null, $m->longitude !== null ? (float)$m->longitude : null);
         $m->utm_easting = isset($validated['utm_easting']) && is_numeric($validated['utm_easting']) ? (float)$validated['utm_easting'] : null;
         $m->utm_northing = isset($validated['utm_northing']) && is_numeric($validated['utm_northing']) ? (float)$validated['utm_northing'] : null;
         $m->location = $validated['location'] ?? null;
@@ -374,13 +375,13 @@ class RuidoOcupacionalController extends Controller
             'actividad' => 'nullable|string|max:255',
             'maquinaria_equipo' => 'nullable|string|max:255',
             'tipo_ruido' => 'required|string|max:100',
-            'tiempo_expos_h' => 'required|numeric|min:0.1',
+            'tiempo_expos_h' => 'required|numeric|between:0.05,24',
             'ponderacion' => 'nullable|string|max:10',
             'respuesta' => 'nullable|string|max:10',
             'mediciones_db' => 'nullable',
             'uso_protectores' => 'nullable',
             'tipo_protector' => 'nullable|string|max:255',
-            'nrr_db' => 'nullable|numeric',
+            'nrr_db' => 'nullable|numeric|between:0,50',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
             'location' => 'nullable|string',
@@ -393,7 +394,7 @@ class RuidoOcupacionalController extends Controller
             'keep_images' => 'nullable|string',
             'images.*' => 'nullable|image|max:10240',
             'photos.*' => 'nullable|image|max:10240',
-        ]);
+        ], \App\Support\PhysicalRangeRules::messages());
 
         // Parse mediciones array from JSON or string
         $medicionesRaw = $request->input('mediciones_db', '[]');
@@ -554,8 +555,9 @@ class RuidoOcupacionalController extends Controller
         $companyName = ($module->project && $module->project->company) ? $module->project->company->name : '';
         $installationName = $module->installation_name ?: ($projectName . ($companyName ? " - {$companyName}" : ''));
         
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_datesFmt = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateFormatted = $_datesFmt['startDateFormatted'];
+        $endDateFormatted = $_datesFmt['endDateFormatted'];
         
         $equipment = $module->equipment;
         $equipmentName = $equipment ? $equipment->name : 'Sonómetro Integrador';

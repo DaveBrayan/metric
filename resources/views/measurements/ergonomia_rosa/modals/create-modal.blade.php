@@ -458,8 +458,8 @@
                             </div>
                             <div class="form-field-group" style="max-width: 85px;">
                                 <label class="form-field-label" for="create_utm_zone">Zona (Z)</label>
-                                <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" placeholder="19K"
-                                    value="19K" oninput="syncUtmToMap('create')">
+                                <input type="text" name="utm_zone" id="create_utm_zone" class="custom-form-input" placeholder="Auto (Ej: 20K)"
+                                    value="" oninput="syncUtmToMap('create')">
                             </div>
                         </div>
 
@@ -470,7 +470,7 @@
                                 <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                                 <path d="M2 12h20" />
                             </svg>
-                            <span id="create_utm_display">E: 591320.10, N: 8175310.40, Z: 19K</span>
+                            <span id="create_utm_display">E: —, N: —, Z: —</span>
                         </div>
 
                         <input type="hidden" name="location" id="create_location">

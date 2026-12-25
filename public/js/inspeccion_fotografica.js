@@ -221,7 +221,7 @@ function openViewMeasurementModal(item) {
     // Columna 3: Coordenadas y Mini-mapa
     let easting = item.utm_easting ? parseFloat(item.utm_easting) : null;
     let northing = item.utm_northing ? parseFloat(item.utm_northing) : null;
-    let zone = item.utm_zone || '20K';
+    let zone = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "";
     let lat = item.latitude !== null && item.latitude !== '' ? parseFloat(item.latitude) : NaN;
     let lng = item.longitude !== null && item.longitude !== '' ? parseFloat(item.longitude) : NaN;
 

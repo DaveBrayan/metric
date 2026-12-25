@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\TrashController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CompanyController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\ColdStressController;
 use App\Http\Controllers\HeatStressController;
 use App\Http\Controllers\FireActivityController;
 use App\Http\Controllers\FireWeightController;
+use App\Http\Controllers\FireLoadController;
 use App\Http\Controllers\ErgonomiaRebaController;
 use App\Http\Controllers\ErgonomiaRosaController;
 use App\Http\Controllers\GasesController;
@@ -64,6 +66,7 @@ Route::get('/js/{file}', function ($file) {
 // 1. Rutas Públicas (Autenticación y Legal)
 Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
+Route::post('/forgot-password-request', [AuthController::class, 'forgotPasswordRequest'])->name('login.forgot');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // Política de Privacidad Pública (Requisito Google Play Store)
@@ -159,6 +162,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Monitoreo de Ruido Ambiental
     Route::get('/modulos/{id}/ruido-ambiental', [RuidoAmbientalController::class, 'index'])->name('modules.ruido_ambiental');
+    Route::get('/modulos/{id}/ruido-ambiental/informe', [RuidoAmbientalController::class, 'showReport'])->name('modules.ruido_ambiental.report');
     Route::post('/modulos/{id}/ruido-ambiental/mediciones', [RuidoAmbientalController::class, 'storeMeasurement'])->name('modules.ruido_ambiental.measurements.store');
     Route::put('/modulos/{id}/ruido-ambiental/mediciones/{measurementId}', [RuidoAmbientalController::class, 'updateMeasurement'])->name('modules.ruido_ambiental.measurements.update');
     Route::match(['delete', 'post'], '/modulos/{id}/ruido-ambiental/mediciones/{measurementId}/delete', [RuidoAmbientalController::class, 'destroyMeasurement'])->name('modules.ruido_ambiental.measurements.destroy.post');
@@ -191,6 +195,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Monitoreo de Estrés por Frío
     Route::get('/modulos/{id}/estres-frio', [ColdStressController::class, 'index'])->name('modules.cold_stress');
+    Route::get('/modulos/{id}/estres-frio/informe', [ColdStressController::class, 'showReport'])->name('modules.cold_stress.report');
     Route::post('/modulos/{id}/estres-frio/mediciones', [ColdStressController::class, 'storeMeasurement'])->name('modules.cold_stress.measurements.store');
     Route::put('/modulos/{id}/estres-frio/mediciones/{measurementId}', [ColdStressController::class, 'updateMeasurement'])->name('modules.cold_stress.measurements.update');
     Route::match(['delete', 'post'], '/modulos/{id}/estres-frio/mediciones/{measurementId}/delete', [ColdStressController::class, 'destroyMeasurement'])->name('modules.cold_stress.measurements.destroy.post');
@@ -200,6 +205,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Monitoreo de Estrés por Calor (WBGT)
     Route::get('/modulos/{id}/estres-calor', [HeatStressController::class, 'index'])->name('modules.heat_stress');
+    Route::get('/modulos/{id}/estres-calor/informe', [HeatStressController::class, 'showReport'])->name('modules.heat_stress.report');
     Route::post('/modulos/{id}/estres-calor/mediciones', [HeatStressController::class, 'storeMeasurement'])->name('modules.heat_stress.measurements.store');
     Route::put('/modulos/{id}/estres-calor/mediciones/{measurementId}', [HeatStressController::class, 'updateMeasurement'])->name('modules.heat_stress.measurements.update');
     Route::match(['delete', 'post'], '/modulos/{id}/estres-calor/mediciones/{measurementId}/delete', [HeatStressController::class, 'destroyMeasurement'])->name('modules.heat_stress.measurements.destroy.post');
@@ -207,31 +213,43 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/modulos/{id}/estres-calor/header', [HeatStressController::class, 'updateHeader'])->name('modules.heat_stress.header.update');
     Route::post('/modulos/{id}/estres-calor/photo-report-settings', [HeatStressController::class, 'savePhotoReportSettings'])->name('modules.heat_stress.photo-report-settings.save');
 
-    // Monitoreo de Carga de Fuego por Actividad (NB 58005 / NTP 453)
-    Route::get('/modulos/{id}/carga-fuego-actividad', [FireActivityController::class, 'index'])->name('modules.fire_activity');
-    Route::get('/modulos/{id}/carga-fuego-actividad/informe', [FireActivityController::class, 'showReport'])->name('modules.fire_activity.report');
-    Route::post('/modulos/{id}/carga-fuego-actividad/informe/save', [FireActivityController::class, 'saveReportData'])->name('modules.fire_activity.report.save');
-    Route::post('/modulos/{id}/carga-fuego-actividad/mediciones', [FireActivityController::class, 'storeMeasurement'])->name('modules.fire_activity.measurements.store');
-    Route::put('/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}', [FireActivityController::class, 'updateMeasurement'])->name('modules.fire_activity.measurements.update');
-    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}/delete', [FireActivityController::class, 'destroyMeasurement'])->name('modules.fire_activity.measurements.destroy.post');
-    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}', [FireActivityController::class, 'destroyMeasurement'])->name('modules.fire_activity.measurements.destroy');
-    Route::post('/modulos/{id}/carga-fuego-actividad/header', [FireActivityController::class, 'updateHeader'])->name('modules.fire_activity.header.update');
-    Route::post('/modulos/{id}/carga-fuego-actividad/photo-report-settings', [FireActivityController::class, 'savePhotoReportSettings'])->name('modules.fire_activity.photo-report-settings.save');
+    // Monitoreo Unificado de Carga de Fuego por Área (NB 58005 / Doc. 4)
+    Route::get('/modulos/{id}/carga-fuego', [FireLoadController::class, 'index'])->name('modules.fire_load');
+    Route::get('/modulos/{id}/carga-fuego/informe', [FireLoadController::class, 'showReport'])->name('modules.fire_load.report');
+    Route::post('/modulos/{id}/carga-fuego/informe/save', [FireLoadController::class, 'saveReportData'])->name('modules.fire_load.report.save');
+    Route::post('/modulos/{id}/carga-fuego/mediciones', [FireLoadController::class, 'storeMeasurement'])->name('modules.fire_load.measurements.store');
+    Route::put('/modulos/{id}/carga-fuego/mediciones/{measurementId}', [FireLoadController::class, 'updateMeasurement'])->name('modules.fire_load.measurements.update');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego/mediciones/{measurementId}/delete', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_load.measurements.destroy.post');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego/mediciones/{measurementId}', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_load.measurements.destroy');
+    Route::post('/modulos/{id}/carga-fuego/header', [FireLoadController::class, 'updateHeader'])->name('modules.fire_load.header.update');
+    Route::post('/modulos/{id}/carga-fuego/photo-report-settings', [FireLoadController::class, 'savePhotoReportSettings'])->name('modules.fire_load.photo-report-settings.save');
 
-    // Monitoreo de Carga de Fuego por Peso (NB 58005 / NTP 453)
-    Route::get('/modulos/{id}/carga-fuego-peso', [FireWeightController::class, 'index'])->name('modules.fire_weight');
-    Route::get('/modulos/{id}/carga-fuego-peso/informe', [FireWeightController::class, 'showReport'])->name('modules.fire_weight.report');
-    Route::post('/modulos/{id}/carga-fuego-peso/informe/save', [FireWeightController::class, 'saveReportData'])->name('modules.fire_weight.report.save');
-    Route::post('/modulos/{id}/carga-fuego-peso/mediciones', [FireWeightController::class, 'storeMeasurement'])->name('modules.fire_weight.measurements.store');
-    Route::put('/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}', [FireWeightController::class, 'updateMeasurement'])->name('modules.fire_weight.measurements.update');
-    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}/delete', [FireWeightController::class, 'destroyMeasurement'])->name('modules.fire_weight.measurements.destroy.post');
-    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}', [FireWeightController::class, 'destroyMeasurement'])->name('modules.fire_weight.measurements.destroy');
-    Route::post('/modulos/{id}/carga-fuego-peso/header', [FireWeightController::class, 'updateHeader'])->name('modules.fire_weight.header.update');
-    Route::post('/modulos/{id}/carga-fuego-peso/photo-report-settings', [FireWeightController::class, 'savePhotoReportSettings'])->name('modules.fire_weight.photo-report-settings.save');
+    // Compatibilidad histórica: rutas anteriores redirigen al controlador unificado Carga de Fuego
+    Route::get('/modulos/{id}/carga-fuego-actividad', [FireLoadController::class, 'index'])->name('modules.fire_activity');
+    Route::get('/modulos/{id}/carga-fuego-actividad/informe', [FireLoadController::class, 'showReport'])->name('modules.fire_activity.report');
+    Route::post('/modulos/{id}/carga-fuego-actividad/informe/save', [FireLoadController::class, 'saveReportData'])->name('modules.fire_activity.report.save');
+    Route::post('/modulos/{id}/carga-fuego-actividad/mediciones', [FireLoadController::class, 'storeMeasurement'])->name('modules.fire_activity.measurements.store');
+    Route::put('/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}', [FireLoadController::class, 'updateMeasurement'])->name('modules.fire_activity.measurements.update');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}/delete', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_activity.measurements.destroy.post');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-actividad/mediciones/{measurementId}', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_activity.measurements.destroy');
+    Route::post('/modulos/{id}/carga-fuego-actividad/header', [FireLoadController::class, 'updateHeader'])->name('modules.fire_activity.header.update');
+    Route::post('/modulos/{id}/carga-fuego-actividad/photo-report-settings', [FireLoadController::class, 'savePhotoReportSettings'])->name('modules.fire_activity.photo-report-settings.save');
+
+    Route::get('/modulos/{id}/carga-fuego-peso', [FireLoadController::class, 'index'])->name('modules.fire_weight');
+    Route::get('/modulos/{id}/carga-fuego-peso/informe', [FireLoadController::class, 'showReport'])->name('modules.fire_weight.report');
+    Route::post('/modulos/{id}/carga-fuego-peso/informe/save', [FireLoadController::class, 'saveReportData'])->name('modules.fire_weight.report.save');
+    Route::post('/modulos/{id}/carga-fuego-peso/mediciones', [FireLoadController::class, 'storeMeasurement'])->name('modules.fire_weight.measurements.store');
+    Route::put('/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}', [FireLoadController::class, 'updateMeasurement'])->name('modules.fire_weight.measurements.update');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}/delete', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_weight.measurements.destroy.post');
+    Route::match(['delete', 'post'], '/modulos/{id}/carga-fuego-peso/mediciones/{measurementId}', [FireLoadController::class, 'destroyMeasurement'])->name('modules.fire_weight.measurements.destroy');
+    Route::post('/modulos/{id}/carga-fuego-peso/header', [FireLoadController::class, 'updateHeader'])->name('modules.fire_weight.header.update');
+    Route::post('/modulos/{id}/carga-fuego-peso/photo-report-settings', [FireLoadController::class, 'savePhotoReportSettings'])->name('modules.fire_weight.photo-report-settings.save');
 
     // Monitoreo de Ergonomía REBA (NTP 601 / ISO 11226)
     Route::get('/modulos/{id}/ergonomia-reba', [ErgonomiaRebaController::class, 'index'])->name('modules.ergonomia_reba');
     Route::get('/modulos/{id}/ergonomia-reba/tablas', [ErgonomiaRebaController::class, 'showTables'])->name('modules.ergonomia_reba.tables');
+    Route::get('/modulos/{id}/ergonomia-reba/informe', [ErgonomiaRebaController::class, 'showTables'])->name('modules.ergonomia_reba.report');
+    Route::get('/modulos/{id}/ergonomia-reba/exportar-todo', [ErgonomiaRebaController::class, 'exportConsolidated'])->name('modules.ergonomia_reba.export_all');
     Route::post('/modulos/{id}/ergonomia-reba/mediciones', [ErgonomiaRebaController::class, 'storeMeasurement'])->name('modules.ergonomia_reba.measurements.store');
     Route::put('/modulos/{id}/ergonomia-reba/mediciones/{measurementId}', [ErgonomiaRebaController::class, 'updateMeasurement'])->name('modules.ergonomia_reba.measurements.update');
     Route::match(['delete', 'post'], '/modulos/{id}/ergonomia-reba/mediciones/{measurementId}/delete', [ErgonomiaRebaController::class, 'destroyMeasurement'])->name('modules.ergonomia_reba.measurements.destroy.post');
@@ -245,6 +263,8 @@ Route::middleware(['auth'])->group(function () {
     // Monitoreo de Ergonomía ROSA (Rapid Office Strain Assessment)
     Route::get('/modulos/{id}/ergonomia-rosa', [ErgonomiaRosaController::class, 'index'])->name('modules.ergonomia_rosa');
     Route::get('/modulos/{id}/ergonomia-rosa/tablas', [ErgonomiaRosaController::class, 'showTables'])->name('modules.ergonomia_rosa.tables');
+    Route::get('/modulos/{id}/ergonomia-rosa/informe', [ErgonomiaRosaController::class, 'showTables'])->name('modules.ergonomia_rosa.report');
+    Route::get('/modulos/{id}/ergonomia-rosa/exportar-todo', [ErgonomiaRosaController::class, 'exportConsolidated'])->name('modules.ergonomia_rosa.export_all');
     Route::post('/modulos/{id}/ergonomia-rosa/mediciones', [ErgonomiaRosaController::class, 'storeMeasurement'])->name('modules.ergonomia_rosa.measurements.store');
     Route::put('/modulos/{id}/ergonomia-rosa/mediciones/{measurementId}', [ErgonomiaRosaController::class, 'updateMeasurement'])->name('modules.ergonomia_rosa.measurements.update');
     Route::match(['delete', 'post'], '/modulos/{id}/ergonomia-rosa/mediciones/{measurementId}/delete', [ErgonomiaRosaController::class, 'destroyMeasurement'])->name('modules.ergonomia_rosa.measurements.destroy.post');
@@ -313,6 +333,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Monitoreo de Contaminantes Químicos (Gases, Vapores y Polvos)
     Route::get('/modulos/{id}/contaminantes-quimicos', [ContaminantesQuimicosController::class, 'index'])->name('modules.contaminantes_quimicos');
+    Route::get('/modulos/{id}/contaminantes-quimicos/informe', [ContaminantesQuimicosController::class, 'showReport'])->name('modules.contaminantes_quimicos.report');
     Route::get('/modulos/{id}/quimicos', [ContaminantesQuimicosController::class, 'index'])->name('modules.quimicos');
     Route::post('/modulos/{id}/contaminantes-quimicos/mediciones', [ContaminantesQuimicosController::class, 'storeMeasurement'])->name('modules.contaminantes_quimicos.measurements.store');
     Route::put('/modulos/{id}/contaminantes-quimicos/mediciones/{measurementId}', [ContaminantesQuimicosController::class, 'updateMeasurement'])->name('modules.contaminantes_quimicos.measurements.update');
@@ -340,6 +361,11 @@ Route::middleware(['auth'])->group(function () {
     Route::match(['delete', 'post'], '/administradores/{id}', [AdminController::class, 'destroy'])->name('admins.destroy');
     Route::post('/administradores/{id}/reset-password', [AdminController::class, 'resetPassword'])->name('admins.reset-password');
     Route::post('/administradores/{id}/permissions', [AdminController::class, 'updatePermissions'])->name('admins.permissions');
+
+    // Papelera de Mediciones (SoftDeletes)
+    Route::get('/papelera', [TrashController::class, 'index'])->name('trash.index');
+    Route::post('/papelera/{type}/{id}/restaurar', [TrashController::class, 'restore'])->name('trash.restore');
+    Route::delete('/papelera/{type}/{id}/eliminar', [TrashController::class, 'forceDelete'])->name('trash.force-delete');
 
     // Export Fallback Routes (Prevent RouteNotFoundException)
     Route::get('/modulos/{id}/iluminacion/export', function ($id) { return redirect()->route('modules.illumination', $id); })->name('modules.illumination.export');

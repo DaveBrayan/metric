@@ -24,8 +24,8 @@
                         <th style="width: 200px;">Área / Puesto</th>
                         <th style="width: 200px;">Metabolismo & Aislamiento</th>
                         <th style="width: 210px; text-align: center;">Parámetros Ambientales</th>
-                        <th style="width: 160px; text-align: center;">Sensación & WCI</th>
-                        <th style="width: 160px; text-align: center;">Riesgo / TLE</th>
+                        <th style="width: 160px; text-align: center;">IREQ &amp; Twc (ISO)</th>
+                        <th style="width: 165px; text-align: center;">Evaluación / Dlim</th>
                         <th style="width: 85px; text-align: center;">Imágenes</th>
                         <th style="width: 140px;">Registrado por</th>
                         <th style="width: 90px; text-align: right;">Acciones</th>
@@ -113,51 +113,51 @@
                                 </div>
                             </td>
 
-                            <!-- 6. Sensación Térmica & WCI -->
+                            <!-- 6. IREQ & Twc (NB/ISO 11079) -->
                             <td style="text-align: center;">
                                 <div style="display: flex; flex-direction: column; align-items: center; gap: 3px;">
-                                    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 13.5px; color: {{ ($m['sensacion_termica_c'] !== null && $m['sensacion_termica_c'] <= 0) ? '#0284c7' : '#059669' }};"
-                                        title="Sensación Térmica: {{ $m['sensacion_termica_c'] }} °C">
-                                        {{ $m['sensacion_termica_c'] !== null ? number_format($m['sensacion_termica_c'], 1) . ' °C' : '—' }}
+                                    <span style="font-family: 'JetBrains Mono', monospace; font-weight: 800; font-size: 12.5px; color: #0284c7;"
+                                        title="Enfriamiento por viento (Twc): {{ $m['sensacion_termica_c'] }} °C">
+                                        Twc: {{ $m['sensacion_termica_c'] !== null ? number_format($m['sensacion_termica_c'], 1) . ' °C' : '—' }}
                                     </span>
-                                    <span class="lux-req-code" style="font-size: 11px; padding: 2px 7px;"
-                                        title="Índice WCI: {{ $m['indice_viento_wci'] }} W/m²">
-                                        WCI: {{ $m['indice_viento_wci'] !== null ? number_format($m['indice_viento_wci'], 0) . ' W/m²' : '—' }}
+                                    <span class="lux-req-code" style="font-size: 10.5px; padding: 2px 7px;"
+                                        title="IREQ Mín / Neutro vs Ropa resultante">
+                                        IREQ: {{ $m['ireq_min_clo'] !== null ? number_format($m['ireq_min_clo'], 1) : '—' }} / {{ $m['ireq_neu_clo'] !== null ? number_format($m['ireq_neu_clo'], 1) : '—' }} clo
                                     </span>
                                 </div>
                             </td>
 
-                            <!-- 7. Nivel de Riesgo & TLE -->
+                            <!-- 7. Evaluación ISO 11079 & Dlim -->
                             <td style="text-align: center;">
+                                @php
+                                    $noAplica = $m['temp_c'] !== null && (float) $m['temp_c'] > 10.0;
+                                    $riesgoLower = strtolower($riesgo);
+                                @endphp
                                 <div style="display: flex; flex-direction: column; align-items: center; gap: 3px;">
-                                    @if(str_contains(strtolower($riesgo), 'bajo'))
-                                        <span class="lux-measured-badge compliant" style="font-size: 11.5px; padding: 3px 9px;">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
-                                                <polyline points="20 6 9 17 4 12" />
-                                            </svg>
-                                            <span>Riesgo Bajo</span>
+                                    @if($noAplica)
+                                        <span class="lux-measured-badge warning" style="font-size: 10.5px; padding: 3px 8px; background: #f1f5f9; color: #475569; border-color: #cbd5e1;">
+                                            <span>No aplica (ta &gt; 10 °C)</span>
                                         </span>
-                                    @elseif(str_contains(strtolower($riesgo), 'moderado'))
-                                        <span class="lux-measured-badge warning" style="font-size: 11px; padding: 3px 9px;">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                                <circle cx="12" cy="12" r="10" />
-                                                <line x1="12" y1="8" x2="12" y2="12" />
-                                                <line x1="12" y1="16" x2="12.01" y2="16" />
-                                            </svg>
-                                            <span>Moderado</span>
+                                    @elseif(str_contains($riesgoLower, 'adecuada'))
+                                        <span class="lux-measured-badge compliant" style="font-size: 11px; padding: 3px 9px;">
+                                            <span>Ropa adecuada</span>
+                                        </span>
+                                    @elseif(str_contains($riesgoLower, 'más que suficiente') || str_contains($riesgoLower, 'mas que suficiente'))
+                                        <span class="lux-measured-badge warning" style="font-size: 10.5px; padding: 3px 8px;">
+                                            <span>Más que suficiente</span>
+                                        </span>
+                                    @elseif(str_contains($riesgoLower, 'insuficiente') || !$isCompliant)
+                                        <span class="lux-measured-badge non-compliant" style="font-size: 11px; padding: 3px 9px;">
+                                            <span>{{ $riesgo }}</span>
                                         </span>
                                     @else
-                                        <span class="lux-measured-badge non-compliant" style="font-size: 11px; padding: 3px 9px;">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
-                                                <line x1="18" y1="6" x2="6" y2="18" />
-                                                <line x1="6" y1="6" x2="18" y2="18" />
-                                            </svg>
+                                        <span class="lux-measured-badge compliant" style="font-size: 11px; padding: 3px 9px;">
                                             <span>{{ $riesgo }}</span>
                                         </span>
                                     @endif
-                                    <span style="font-size: 10.5px; font-weight: 600; color: #64748b; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+                                    <span style="font-size: 10.5px; font-weight: 600; color: #64748b; max-width: 155px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
                                         title="{{ $m['tiempo_limite_exposicion'] }}">
-                                        {{ $m['tiempo_limite_exposicion'] }}
+                                        Dlim: {{ $m['tiempo_limite_exposicion'] }}
                                     </span>
                                 </div>
                             </td>

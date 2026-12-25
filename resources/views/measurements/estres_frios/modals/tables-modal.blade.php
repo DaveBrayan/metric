@@ -64,10 +64,10 @@
                                     <th style="width: 80px; text-align: center;">T. Aire (°C)</th>
                                     <th style="width: 85px; text-align: center;">Viento (m/s)</th>
                                     <th style="width: 75px; text-align: center;">HR (%)</th>
-                                    <th style="width: 95px; text-align: center;">Sensación (°C)</th>
-                                    <th style="width: 95px; text-align: center;">WCI (W/m²)</th>
-                                    <th style="width: 110px; text-align: center;">Nivel de Riesgo</th>
-                                    <th style="min-width: 180px; text-align: left;">TLE Máximo</th>
+                                    <th style="width: 95px; text-align: center;">Twc (°C)</th>
+                                    <th style="width: 105px; text-align: center;">IREQ Mín/Neu</th>
+                                    <th style="width: 120px; text-align: center;">Evaluación</th>
+                                    <th style="min-width: 150px; text-align: left;">Tiempo Máx. Dlim</th>
                                     <th style="width: 110px; text-align: center;">Conformidad</th>
                                     <th style="min-width: 150px; text-align: left;">Observaciones</th>
                                 </tr>
@@ -77,14 +77,15 @@
                                     @php
                                         $isCompliant = $m['is_compliant'] ?? true;
                                         $riesgo = $m['nivel_riesgo'] ?? 'Bajo';
+                                        $noAplica = $m['temp_c'] !== null && (float) $m['temp_c'] > 10.0;
                                     @endphp
                                     <tr>
                                         <td style="text-align: center; font-weight: 800; color: #64748b;">{{ $m['num'] }}</td>
                                         <td style="font-weight: 700; color: var(--ink);">{{ $m['area'] }}</td>
                                         <td style="font-weight: 600; color: #334155;">{{ $m['puesto_trabajo'] }}</td>
                                         <td style="text-align: center;"><span class="table-code-badge">{{ $m['point_number'] }}</span></td>
-                                        <td style="font-size: 11.5px; color: #475569;">{{ $m['metabolismo'] }}</td>
-                                        <td style="font-size: 11.5px; color: #475569;">{{ $m['aislamiento'] }}</td>
+                                        <td style="font-size: 11.5px; color: #475569;">{{ $m['metabolismo'] }} ({{ $m['metabolismo_wm2'] ?? 140 }} W/m²)</td>
+                                        <td style="font-size: 11.5px; color: #475569;">{{ $m['aislamiento'] }} ({{ $m['aislamiento_clo'] ?? 1.5 }} clo)</td>
                                         <td style="text-align: center; font-family: 'JetBrains Mono', monospace; font-weight: 700;">{{ $m['temp_c'] !== null ? number_format($m['temp_c'], 1) : '—' }}</td>
                                         <td style="text-align: center; font-family: 'JetBrains Mono', monospace;">{{ $m['vel_viento_ms'] !== null ? number_format($m['vel_viento_ms'], 2) : '—' }}</td>
                                         <td style="text-align: center; font-family: 'JetBrains Mono', monospace;">{{ $m['hr_percent'] !== null ? number_format($m['hr_percent'], 1) : '—' }}</td>
@@ -92,12 +93,14 @@
                                             {{ $m['sensacion_termica_c'] !== null ? number_format($m['sensacion_termica_c'], 1) . ' °C' : '—' }}
                                         </td>
                                         <td style="text-align: center; font-family: 'JetBrains Mono', monospace; font-weight: 700;">
-                                            {{ $m['indice_viento_wci'] !== null ? number_format($m['indice_viento_wci'], 0) : '—' }}
+                                            {{ $m['ireq_min_clo'] !== null ? number_format($m['ireq_min_clo'], 1) : '—' }} / {{ $m['ireq_neu_clo'] !== null ? number_format($m['ireq_neu_clo'], 1) : '—' }}
                                         </td>
                                         <td style="text-align: center;">
-                                            @if(str_contains(strtolower($riesgo), 'bajo'))
-                                                <span class="table-compliance-badge badge-cumple">Riesgo Bajo</span>
-                                            @elseif(str_contains(strtolower($riesgo), 'moderado'))
+                                            @if($noAplica)
+                                                <span class="table-compliance-badge" style="background:#f1f5f9;color:#475569;">No aplica (ta &gt; 10 °C)</span>
+                                            @elseif(str_contains(strtolower($riesgo), 'adecuada'))
+                                                <span class="table-compliance-badge badge-cumple">{{ $riesgo }}</span>
+                                            @elseif(str_contains(strtolower($riesgo), 'suficiente'))
                                                 <span class="table-compliance-badge" style="background:#fefce8;color:#ca8a04;border:1px solid #fef08a;">Moderado</span>
                                             @else
                                                 <span class="table-compliance-badge badge-nocumple">{{ $riesgo }}</span>

@@ -194,6 +194,35 @@ class MeasurementModule extends Model
     }
 
     /**
+     * Cuenta las mediciones reales registradas en la tabla hija correspondiente al tipo de módulo.
+     */
+    public function actualMeasurementsCount(): int
+    {
+        $key = strtolower(trim((string) ($this->key ?? '')));
+
+        return match (true) {
+            str_contains($key, 'iluminac') => $this->illuminationMeasurements()->count(),
+            str_contains($key, 'dosimetr') => $this->dosimetryMeasurements()->count(),
+            str_contains($key, 'ruido_ambiental') => $this->ruidoAmbientalMeasurements()->count(),
+            str_contains($key, 'ruido') => $this->noiseMeasurements()->count(),
+            str_contains($key, 'ventilac') => $this->ventilationMeasurements()->count(),
+            str_contains($key, 'calor') => $this->heatStressMeasurements()->count(),
+            str_contains($key, 'frio') || str_contains($key, 'frío') => $this->coldStressMeasurements()->count(),
+            str_contains($key, 'opacidad') => $this->opacityMeasurements()->count(),
+            str_contains($key, 'rosa') => $this->rosaMeasurements()->count(),
+            str_contains($key, 'ergonomia') || str_contains($key, 'reba') => $this->rebaMeasurements()->count(),
+            str_contains($key, 'fuego') => $this->fireWeightMeasurements()->count() + $this->fireActivityMeasurements()->count(),
+            str_contains($key, 'gas') => $this->gasMeasurements()->count(),
+            str_contains($key, 'fotograf') => $this->photographicInspections()->count(),
+            str_contains($key, 'particulas_amb') => $this->particulasAmbientalesMeasurements()->count(),
+            str_contains($key, 'particulas') => $this->particulasMeasurements()->count(),
+            str_contains($key, 'vibrac') => $this->vibracionMeasurements()->count(),
+            str_contains($key, 'quimic') => $this->contaminantesQuimicosMeasurements()->count(),
+            default => (int) ($this->points_completed ?? 0),
+        };
+    }
+
+    /**
      * Determina si el módulo se considera completado
      * (por estado explícito 'Completado' o por haber completado/superado los puntos requeridos).
      */
@@ -219,10 +248,26 @@ class MeasurementModule extends Model
             $total = (int) ($module->points_total ?? 0);
             $completed = (int) ($module->points_completed ?? 0);
             if ($total > 0 && $completed >= $total) {
-                if (empty($module->status) || in_array($module->status, ['En Progreso', 'Pendiente', 'in_progress', 'pending'])) {
-                    $module->status = 'Completado';
-                }
+                $module->status = 'Completado';
+                $module->status_theme = 'done';
+            } elseif ($completed > 0) {
+                $module->status = 'En Progreso';
+                $module->status_theme = 'in_progress';
+            } elseif (empty($module->status)) {
+                $module->status = 'Pendiente';
+                $module->status_theme = 'pending';
             }
+        });
+
+        static::saved(function ($module) {
+            if ($module->wasChanged('project_id') && $module->getOriginal('project_id')) {
+                Project::recalculateById((int) $module->getOriginal('project_id'));
+            }
+            Project::recalculateById($module->project_id ? (int) $module->project_id : null);
+        });
+
+        static::deleted(function ($module) {
+            Project::recalculateById($module->project_id ? (int) $module->project_id : null);
         });
     }
 }

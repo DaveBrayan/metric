@@ -119,11 +119,39 @@ class MobileApiController extends Controller
     }
 
     /**
+     * Normaliza rutas de imágenes guardadas en un registro a URLs públicas absolutas.
+     */
+    private function formatStoredImageUrls($rawImages): array
+    {
+        if (empty($rawImages)) {
+            return [];
+        }
+        $list = is_array($rawImages) ? $rawImages : (json_decode((string) $rawImages, true) ?: []);
+        if (!is_array($list)) {
+            return [];
+        }
+        return array_values(array_filter(array_map(function ($p) {
+            if (!$p || !is_string($p)) {
+                return null;
+            }
+            $p = trim($p);
+            if ($p === '') {
+                return null;
+            }
+            if (str_starts_with($p, 'http://') || str_starts_with($p, 'https://')) {
+                return $p;
+            }
+            return asset($p);
+        }, $list)));
+    }
+
+    /**
      * Guardar o actualizar una medición de Ruido Ocupacional desde la aplicación móvil.
      */
     public function storeNoiseMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'noise');
 
         // Procesar inputs compatibles
         $area = $request->input('area');
@@ -306,6 +334,7 @@ class MobileApiController extends Controller
         }
 
         // Si tenemos UTM pero falta latitude/longitude, convertirlos
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone ?: '20K');
             $latitude = $conv['lat'];
@@ -436,7 +465,9 @@ class MobileApiController extends Controller
                 'point_number' => $measurement->point_number,
                 'leq_t_db' => $measurement->leq_t_db,
                 'cumple' => $measurement->cumple,
+                'images' => $finalUrls,
                 'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
                 'points_completed' => $module->points_completed,
             ], $statusCode);
         });
@@ -775,10 +806,11 @@ class MobileApiController extends Controller
             'ergonomia_rosa' => 'Ergonomía ROSA',
             'rosa' => 'Ergonomía ROSA',
             'opacidad' => 'Opacidad',
-            'fuego_actividad' => 'Carga de Fuego por Actividad',
-            'carga_fuego_actividad' => 'Carga de Fuego por Actividad',
-            'fuego_peso' => 'Carga de Fuego por Peso',
-            'carga_fuego_peso' => 'Carga de Fuego por Peso',
+            'carga_fuego' => 'Carga de Fuego',
+            'fuego_actividad' => 'Carga de Fuego',
+            'carga_fuego_actividad' => 'Carga de Fuego',
+            'fuego_peso' => 'Carga de Fuego',
+            'carga_fuego_peso' => 'Carga de Fuego',
             'inspeccion_fotografica' => 'Inspección Fotográfica',
             'fotografica' => 'Inspección Fotográfica',
         ];
@@ -822,31 +854,7 @@ class MobileApiController extends Controller
                 }
                 $monType = $moduleName;
 
-                if ($isIlum) {
-                    $measurementsCount = $mod->illuminationMeasurements()->count();
-                } elseif ($isDosi || $moduleKey === 'dosimetria' || $moduleKey === 'dosimetry') {
-                    $measurementsCount = $mod->dosimetryMeasurements()->count();
-                } elseif ($moduleKey === 'inspeccion_fotografica' || $moduleKey === 'fotografica') {
-                    $measurementsCount = $mod->photographicInspections()->count();
-                } elseif ($moduleKey === 'ergonomia' || $moduleKey === 'ergonomia_reba') {
-                    $measurementsCount = $mod->rebaMeasurements()->count();
-                } elseif ($moduleKey === 'ergonomia_rosa' || $moduleKey === 'rosa') {
-                    $measurementsCount = method_exists($mod, 'rebaMeasurements') ? $mod->rebaMeasurements()->count() : (int) ($mod->points_completed ?? 0);
-                } elseif ($moduleKey === 'fuego_actividad' || $moduleKey === 'carga_fuego_actividad') {
-                    $measurementsCount = $mod->fireActivityMeasurements()->count();
-                } elseif ($moduleKey === 'fuego_peso' || $moduleKey === 'carga_fuego_peso') {
-                    $measurementsCount = $mod->fireWeightMeasurements()->count();
-                } elseif ($moduleKey === 'ventilacion') {
-                    $measurementsCount = $mod->ventilationMeasurements()->count();
-                } elseif ($moduleKey === 'estres_calor') {
-                    $measurementsCount = $mod->heatStressMeasurements()->count();
-                } elseif ($moduleKey === 'estres_frio') {
-                    $measurementsCount = $mod->coldStressMeasurements()->count();
-                } elseif ($moduleKey === 'gases' || $moduleKey === 'gas') {
-                    $measurementsCount = $mod->gasMeasurements()->count();
-                } else {
-                    $measurementsCount = (int) ($mod->points_completed ?? 0);
-                }
+                $measurementsCount = $mod->actualMeasurementsCount();
 
                 $assignedStaffMembers = Staff::whereIn('id', $staffIds)->get()->map(function ($s) {
                     $fullName = $s->full_name ?: $s->name ?: 'Colaborador';
@@ -860,9 +868,7 @@ class MobileApiController extends Controller
                 })->values()->all();
 
                 $pointsTotal = (int) ($mod->points_total ?? 0);
-                if ($pointsTotal <= 0 && $isIlum) {
-                    $pointsTotal = 15;
-                }
+                $rawPct = $pointsTotal > 0 ? round(($measurementsCount / $pointsTotal) * 100) : 0;
 
                 return [
                     'id' => (string) $mod->id,
@@ -880,7 +886,8 @@ class MobileApiController extends Controller
                     'points_completed' => $measurementsCount,
                     'completed' => $measurementsCount,
                     'puntos_completados' => $measurementsCount,
-                    'porcentaje_avance' => $pointsTotal > 0 ? round(($measurementsCount / $pointsTotal) * 100) : 0,
+                    'porcentaje_avance' => min(100, $rawPct),
+                    'porcentaje_raw' => $rawPct,
                     'status' => $mod->status ?? 'En Progreso',
                     'status_theme' => $mod->status_theme ?? 'in_progress',
                     'assigned_staff_ids' => $staffIds,
@@ -945,6 +952,7 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'point_number' => $item->point_number ?: str_pad($index + 1, 2, '0', STR_PAD_LEFT),
@@ -994,6 +1002,7 @@ class MobileApiController extends Controller
     public function storeIlluminationMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'illumination');
 
         // Procesar inputs compatibles tanto con camelCase como snake_case (app de Flutter)
         $area = $request->input('area');
@@ -1218,6 +1227,7 @@ class MobileApiController extends Controller
         }
 
         // Si tenemos UTM pero falta latitude/longitude, convertirlos exactamente
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone ?: '20K');
             $latitude = $conv['lat'];
@@ -1237,18 +1247,22 @@ class MobileApiController extends Controller
             }
         }
 
+        $localUuid = $request->input('local_uuid');
         $measurementId = $request->input('id') ?? $request->input('remote_id');
         $observations = $request->input('observations') ?? $request->input('observaciones');
 
         return DB::transaction(function () use (
-            $module, $request, $measurementId, $pointNumber, $measurementDate,
+            $module, $request, $localUuid, $measurementId, $pointNumber, $measurementDate,
             $measurementTime, $area, $workstation, $measurementPoint, $activityDescription,
             $lightingType, $requiredLux, $measuredLux, $readings, $imagePath,
             $uploadedImages, $locationRaw, $latitude, $longitude, $observations,
             $registeredByName, $staffId
         ) {
             $measurement = null;
-            if (!empty($measurementId)) {
+            if (!empty($localUuid)) {
+                $measurement = $module->illuminationMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
+            }
+            if (!$measurement && !empty($measurementId)) {
                 $measurement = $module->illuminationMeasurements()->lockForUpdate()->find($measurementId);
             }
 
@@ -1276,6 +1290,7 @@ class MobileApiController extends Controller
             $assignedPoint = $request->input('point_number') ?? $request->input('num') ?? str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT);
 
             $data = [
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
                 'point_number' => $measurement ? $measurement->point_number : $assignedPoint,
                 'measurement_date' => $measurementDate,
                 'measurement_time' => $measurementTime,
@@ -1309,12 +1324,18 @@ class MobileApiController extends Controller
             $module->points_completed = $module->illuminationMeasurements()->count();
             $module->save();
 
+            $finalUrls = $this->formatStoredImageUrls($measurement->images);
+
             return response()->json([
                 'success' => true,
                 'message' => "Punto de medición #{$measurement->point_number} registrado exitosamente.",
                 'id' => $measurement->id,
                 'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
                 'point_number' => $measurement->point_number,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
                 'points_completed' => $module->points_completed,
             ], $statusCode);
         });
@@ -1358,9 +1379,11 @@ class MobileApiController extends Controller
 
             return [
                 'id' => $item->id,
+                'local_uuid' => $item->local_uuid,
                 'point_number' => $item->point_number,
                 'measurement_date' => $item->measurement_date ? $item->measurement_date->format('Y-m-d') : null,
                 'measurement_time' => $item->measurement_time,
+                'area' => $item->area,
                 'local_trabajo' => $item->local_trabajo,
                 'tipo_local' => $item->tipo_local,
                 'tipo_ventilacion' => $item->tipo_ventilacion,
@@ -1410,6 +1433,7 @@ class MobileApiController extends Controller
     public function storeVentilationMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'ventilation');
 
         $measurementDate = $request->input('measurement_date') ?? ($request->input('fecha') ?? Carbon::now()->format('Y-m-d'));
         $measurementTime = $request->input('measurement_time') ?? ($request->input('hora') ?? Carbon::now()->format('H:i'));
@@ -1419,42 +1443,38 @@ class MobileApiController extends Controller
         $elementoVentilacion = $request->input('elemento_ventilacion') ?? 'Ventana';
 
         $velMs = (float) ($request->input('vel_aire_ms') ?? ($request->input('velocidad_ms') ?? 0.0));
-        $velMh = (float) ($request->input('vel_aire_mh') ?? ($velMs * 3600.0));
 
         $largo = (float) ($request->input('area_largo_m') ?? ($request->input('largo') ?? 0.0));
         $ancho = (float) ($request->input('area_ancho_m') ?? ($request->input('ancho') ?? 0.0));
         $diametro = (float) ($request->input('area_diametro_m') ?? ($request->input('diametro') ?? 0.0));
 
-        $areaM2 = 0.0;
-        if ($diametro > 0) {
-            $radio = $diametro / 2.0;
-            $areaM2 = M_PI * ($radio * $radio);
-        } elseif ($largo > 0 && $ancho > 0) {
-            $areaM2 = $largo * $ancho;
-        }
-
-        $caudalM3h = $areaM2 * $velMh;
-
         $volLargo = (float) ($request->input('vol_largo_m') ?? ($request->input('vol_largo') ?? 0.0));
         $volAncho = (float) ($request->input('vol_ancho_m') ?? ($request->input('vol_ancho') ?? 0.0));
         $volAlto = (float) ($request->input('vol_alto_m') ?? ($request->input('vol_alto') ?? 0.0));
-        $volumenM3 = ($volLargo > 0 && $volAncho > 0 && $volAlto > 0) ? ($volLargo * $volAncho * $volAlto) : 0.0;
 
-        $renovH = $volumenM3 > 0 ? ($caudalM3h / $volumenM3) : 0.0;
+        $norma = VentilationController::getNormaForTipoLocal($tipoLocal);
+        $renovMin = $request->filled('renovaciones_min') ? (float) $request->input('renovaciones_min') : ($norma['min'] ?? null);
+        $renovMax = $request->filled('renovaciones_max') ? (float) $request->input('renovaciones_max') : ($norma['max'] ?? null);
+        $intervalo = $request->input('renovaciones_intervalo') ?? ($norma['intervalo'] ?? '');
 
-        $norma = VentilationController::$tiposLocalNorma[$tipoLocal] ?? null;
-        $renovMin = $request->input('renovaciones_min') ?? ($norma ? $norma['min'] : null);
-        $renovMax = $request->input('renovaciones_max') ?? ($norma ? $norma['max'] : null);
-        $intervalo = $request->input('renovaciones_intervalo') ?? ($norma ? $norma['intervalo'] : '');
-
-        $cumple = $request->input('cumple');
-        if (empty($cumple)) {
-            if ($renovMin !== null && $renovMin > 0) {
-                $cumple = $renovH >= $renovMin ? 'CUMPLE' : 'NO CUMPLE';
-            } else {
-                $cumple = 'CUMPLE';
-            }
-        }
+        $calc = VentilationController::calculateVentilationMetrics(
+            $velMs,
+            $elementoVentilacion,
+            $largo,
+            $ancho,
+            $diametro,
+            $volLargo,
+            $volAncho,
+            $volAlto,
+            $renovMin,
+            $renovMax
+        );
+        $velMh = $calc['vel_mh'];
+        $areaM2 = $calc['area_m2'];
+        $caudalM3h = $calc['caudal_m3h'];
+        $volumenM3 = $calc['volumen_m3'];
+        $renovH = $calc['renovaciones_h'];
+        $cumple = $calc['cumple'];
 
         // Determinar staff_id y nombre
         $staffId = $request->input('staff_id');
@@ -1531,10 +1551,11 @@ class MobileApiController extends Controller
         $latitude = $request->input('latitude');
         $longitude = $request->input('longitude');
         $locationRaw = $request->input('location');
-        $utmZone = $request->input('utm_zone') ?? '20K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -1640,12 +1661,18 @@ class MobileApiController extends Controller
             $module->points_completed = $module->ventilationMeasurements()->count();
             $module->save();
 
+            $finalUrls = $this->formatStoredImageUrls($measurement->images);
+
             return response()->json([
                 'success' => true,
                 'message' => "Punto de medición de ventilación #{$measurement->point_number} registrado exitosamente.",
                 'id' => $measurement->id,
                 'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
                 'point_number' => $measurement->point_number,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
                 'points_completed' => $module->points_completed,
             ], $statusCode);
         });
@@ -1779,6 +1806,7 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'point_number' => $item->point_number ?: ('C-' . str_pad($index + 1, 2, '0', STR_PAD_LEFT)),
@@ -1835,6 +1863,7 @@ class MobileApiController extends Controller
     public function storeHeatStressMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'heat_stress');
 
         $area = $request->input('area');
         $puestoTrabajo = $request->input('puesto_trabajo') ?? $request->input('workstation') ?? 'General';
@@ -1954,10 +1983,11 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? '19K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -1971,73 +2001,93 @@ class MobileApiController extends Controller
             $locationRaw = "E: {$eFormatted}, N: {$nFormatted}, Z: {$utmZone}";
         }
 
+        $localUuid = $request->input('local_uuid');
         $measurementId = $request->input('id') ?? $request->input('remote_id');
-        $measurement = null;
-        if (!empty($measurementId)) {
-            $measurement = $module->heatStressMeasurements()->find($measurementId);
-        }
 
-        $existingCount = $module->heatStressMeasurements()->count();
-        $pointNumber = $request->input('point_number') ?? ('C-' . str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT));
+        return DB::transaction(function () use (
+            $module, $request, $localUuid, $measurementId, $measurementDate, $measurementTime,
+            $area, $puestoTrabajo, $descActividades, $interiorExterior, $aclimatadoStr,
+            $tipoRopa, $capuchaStr, $tasaMetabolica, $tempC, $hrPercent, $velViento,
+            $presion, $wbC, $gtC, $eval, $latitude, $longitude, $utmZone, $utmEasting,
+            $utmNorthing, $locationRaw, $uploadedImages, $staffId
+        ) {
+            $measurement = null;
+            if (!empty($localUuid)) {
+                $measurement = $module->heatStressMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
+            }
+            if (!$measurement && !empty($measurementId)) {
+                $measurement = $module->heatStressMeasurements()->lockForUpdate()->find($measurementId);
+            }
 
-        $data = [
-            'project_id' => $module->project_id,
-            'point_number' => $measurement ? $measurement->point_number : $pointNumber,
-            'measurement_date' => $measurementDate,
-            'measurement_time' => $measurementTime,
-            'area' => $area,
-            'puesto_trabajo' => $puestoTrabajo,
-            'desc_actividades' => $descActividades,
-            'interior_exterior' => $interiorExterior,
-            'aclimatado' => $aclimatadoStr,
-            'tipo_ropa_cav' => $tipoRopa,
-            'cav_ajuste_db' => $eval['cav'],
-            'capucha' => $capuchaStr,
-            'tasa_metabolica' => $tasaMetabolica,
-            'temp_c' => $tempC,
-            'hr_percent' => $hrPercent,
-            'vel_viento_ms' => $velViento,
-            'presion_mmhg' => $presion,
-            'wb_c' => $wbC,
-            'gt_c' => $gtC,
-            'wbgt_c' => $eval['wbgt'],
-            'wbgt_efectivo_c' => $eval['wbgt_efectivo'],
-            'limite_wbgt_lmp' => $eval['lmp'],
-            'regimen_trabajo_descanso' => $eval['regimen'],
-            'is_compliant' => $eval['compliant'],
-            'latitude' => $latitude !== null ? (float) $latitude : null,
-            'longitude' => $longitude !== null ? (float) $longitude : null,
-            'utm_zone' => $utmZone,
-            'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
-            'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
-            'location_description' => $locationRaw,
-            'observations' => $request->input('observations') ?? $request->input('observaciones'),
-            'photo_paths' => !empty($uploadedImages) ? $uploadedImages : null,
-            'staff_id' => $staffId,
-        ];
+            $existingCount = $module->heatStressMeasurements()->count();
+            $pointNumber = $request->input('point_number') ?? ('C-' . str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT));
 
-        if ($measurement) {
-            $measurement->update($data);
-            $statusCode = 200;
-        } else {
-            $measurement = $module->heatStressMeasurements()->create($data);
-            $statusCode = 201;
-        }
+            $data = [
+                'project_id' => $module->project_id,
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
+                'point_number' => $measurement ? $measurement->point_number : $pointNumber,
+                'measurement_date' => $measurementDate,
+                'measurement_time' => $measurementTime,
+                'area' => $area,
+                'puesto_trabajo' => $puestoTrabajo,
+                'desc_actividades' => $descActividades,
+                'interior_exterior' => $interiorExterior,
+                'aclimatado' => $aclimatadoStr,
+                'tipo_ropa_cav' => $tipoRopa,
+                'cav_ajuste_db' => $eval['cav'],
+                'capucha' => $capuchaStr,
+                'tasa_metabolica' => $tasaMetabolica,
+                'temp_c' => $tempC,
+                'hr_percent' => $hrPercent,
+                'vel_viento_ms' => $velViento,
+                'presion_mmhg' => $presion,
+                'wb_c' => $wbC,
+                'gt_c' => $gtC,
+                'wbgt_c' => $eval['wbgt'],
+                'wbgt_efectivo_c' => $eval['wbgt_efectivo'],
+                'limite_wbgt_lmp' => $eval['lmp'],
+                'regimen_trabajo_descanso' => $eval['regimen'],
+                'is_compliant' => $eval['compliant'],
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'location_description' => $locationRaw,
+                'observations' => $request->input('observations') ?? $request->input('observaciones'),
+                'photo_paths' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->photo_paths : null),
+                'staff_id' => $staffId,
+            ];
 
-        $module->points_completed = $module->heatStressMeasurements()->count();
-        $module->save();
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->heatStressMeasurements()->create($data);
+                $statusCode = 201;
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Punto de medición de estrés por calor #{$measurement->point_number} registrado exitosamente.",
-            'id' => $measurement->id,
-            'remote_id' => (string) $measurement->id,
-            'point_number' => $measurement->point_number,
-            'points_completed' => $module->points_completed,
-            'wbgt_efectivo_c' => $measurement->wbgt_efectivo_c,
-            'limite_wbgt_lmp' => $measurement->limite_wbgt_lmp,
-            'is_compliant' => $measurement->is_compliant,
-        ], $statusCode);
+            $module->points_completed = $module->heatStressMeasurements()->count();
+            $module->save();
+
+            $finalUrls = $this->formatStoredImageUrls($measurement->photo_paths);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Punto de medición de estrés por calor #{$measurement->point_number} registrado exitosamente.",
+                'id' => $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
+                'point_number' => $measurement->point_number,
+                'points_completed' => $module->points_completed,
+                'wbgt_efectivo_c' => $measurement->wbgt_efectivo_c,
+                'limite_wbgt_lmp' => $measurement->limite_wbgt_lmp,
+                'is_compliant' => $measurement->is_compliant,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
+            ], $statusCode);
+        });
     }
 
     /**
@@ -2094,12 +2144,12 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'point_number' => $item->point_number ?: ('F-' . str_pad($index + 1, 2, '0', STR_PAD_LEFT)),
                     'measurement_date' => $item->measurement_date ? $item->measurement_date->format('Y-m-d') : null,
                     'measurement_time' => $item->measurement_time,
-                    'measured_at' => $item->measurement_date ? ($item->measurement_date->format('Y-m-d') . ' ' . ($item->measurement_time ?: '00:00:00')) : null,
                     'measured_at' => $item->measurement_date
                         ? ($item->measurement_date->format('Y-m-d') . ' ' . ($item->measurement_time ?: '00:00:00'))
                         : null,
@@ -2107,15 +2157,35 @@ class MobileApiController extends Controller
                     'puesto_trabajo' => $item->puesto_trabajo,
                     'desc_actividades' => $item->desc_actividades,
                     'temp_c' => $item->temp_c,
+                    'tr_c' => $item->tr_c,
+                    'tg_c' => $item->tg_c,
                     'hr_percent' => $item->hr_percent,
                     'vel_viento_ms' => $item->vel_viento_ms,
                     'presion_mmhg' => $item->presion_mmhg,
                     'metabolismo' => $item->metabolismo,
+                    'metabolismo_wm2' => $item->metabolismo_wm2,
                     'aislamiento' => $item->aislamiento,
+                    'aislamiento_clo' => $item->aislamiento_clo,
+                    'aclimatado' => $item->aclimatado,
+                    'interior_exterior' => $item->interior_exterior,
                     'indice_viento_wci' => $item->indice_viento_wci,
                     'sensacion_termica_c' => $item->sensacion_termica_c,
                     'nivel_riesgo' => $item->nivel_riesgo,
                     'tiempo_limite_exposicion' => $item->tiempo_limite_exposicion,
+                    'ireq_min_clo' => $item->ireq_min_clo,
+                    'ireq_neu_clo' => $item->ireq_neu_clo,
+                    'ropa_resultante_clo' => $item->ropa_resultante_clo,
+                    'ropa_req_min_clo' => $item->ropa_req_min_clo,
+                    'ropa_req_neu_clo' => $item->ropa_req_neu_clo,
+                    'dle_min_min' => $item->dle_min_min,
+                    'dle_neu_min' => $item->dle_neu_min,
+                    'drec_min' => $item->drec_min,
+                    'riesgo_viento' => $item->riesgo_viento,
+                    'riesgo_respiratorio' => $item->riesgo_respiratorio,
+                    'pa_kpa' => $item->pa_kpa,
+                    'hum_abs_gm3' => $item->hum_abs_gm3,
+                    'iso_accion' => $item->iso_accion,
+                    'iso_avisos' => is_array($item->iso_avisos) ? $item->iso_avisos : (json_decode($item->iso_avisos, true) ?: []),
                     'is_compliant' => (bool) $item->is_compliant,
                     'image_urls' => $imageUrls,
                     'latitude' => $item->latitude,
@@ -2144,21 +2214,43 @@ class MobileApiController extends Controller
     public function storeColdStressMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'cold_stress');
 
         $area = $request->input('area');
         $puestoTrabajo = $request->input('puesto_trabajo') ?? $request->input('workstation') ?? 'General';
         $descActividades = $request->input('desc_actividades') ?? $request->input('descripcion_actividad');
 
         $tempC = $request->filled('temp_c') ? (float) $request->input('temp_c') : null;
+        $trC = $request->filled('tr_c') ? (float) $request->input('tr_c') : null;
+        $tgC = $request->filled('tg_c') ? (float) $request->input('tg_c') : null;
         $hrPercent = $request->filled('hr_percent') ? (float) $request->input('hr_percent') : null;
         $velViento = $request->filled('vel_viento_ms') ? (float) $request->input('vel_viento_ms') : null;
         $presion = $request->filled('presion_mmhg') ? (float) $request->input('presion_mmhg') : null;
 
-        $metabolismo = $request->input('metabolismo') ?? 'Metabolismo moderado';
-        $aislamiento = $request->input('aislamiento') ?? 'Vestimenta térmica estándar';
+        $metabolismo = $request->input('metabolismo') ?? 'Manos y brazos a ritmo moderado, montaje de piezas ligeras';
+        $mWm2 = \App\Support\EstresFrio::parseMetabolismoValue(
+            $metabolismo,
+            $request->filled('metabolismo_wm2') ? (float) $request->input('metabolismo_wm2') : null
+        );
+        $aislamiento = $request->input('aislamiento') ?? 'Ropa interior, polera, camisa, pantalón, overol aislante, medias largas, zapatos';
+        $clo = \App\Support\EstresFrio::parseAislamientoClo(
+            $aislamiento,
+            $request->filled('aislamiento_clo') ? (float) $request->input('aislamiento_clo') : null
+        );
+        $aclimatado = $request->input('aclimatado') ?? 'Sí';
+        $interiorExterior = $request->input('interior_exterior') ?? 'Interior';
 
-        // Cálculo de WCI, sensación térmica y riesgo
-        $eval = ColdStressController::calculateColdStress($tempC, $velViento);
+        // Cálculo NB/ISO 11079:2018 (IREQ, Dlim, Twc, riesgo viento/respiratorio)
+        $eval = ColdStressController::calculateColdStress(
+            $tempC,
+            $velViento,
+            $hrPercent ?? 50.0,
+            $trC,
+            $tgC,
+            $mWm2,
+            $clo
+        );
+        $iso = $eval['iso'] ?? [];
 
         // Fecha y hora
         $measuredAt = $request->input('measured_at') ?? $request->input('measurement_date');
@@ -2232,10 +2324,11 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? '19K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -2255,8 +2348,9 @@ class MobileApiController extends Controller
         return DB::transaction(function () use (
             $module, $request, $measurementId, $localUuid, $measurementDate,
             $measurementTime, $area, $puestoTrabajo, $descActividades,
-            $tempC, $hrPercent, $velViento, $presion, $metabolismo,
-            $aislamiento, $eval, $latitude, $longitude, $utmZone,
+            $tempC, $trC, $tgC, $hrPercent, $velViento, $presion, $metabolismo,
+            $mWm2, $aislamiento, $clo, $aclimatado, $interiorExterior, $eval, $iso,
+            $latitude, $longitude, $utmZone,
             $utmEasting, $utmNorthing, $locationRaw, $uploadedImages,
             $staffId, $rawCreatedBy
         ) {
@@ -2302,15 +2396,35 @@ class MobileApiController extends Controller
                 'puesto_trabajo' => $puestoTrabajo,
                 'desc_actividades' => $descActividades,
                 'temp_c' => $tempC,
+                'tr_c' => $eval['tr_resolved'] ?? ($trC ?? $tempC),
+                'tg_c' => $tgC,
                 'hr_percent' => $hrPercent,
                 'vel_viento_ms' => $velViento,
                 'presion_mmhg' => $presion,
                 'metabolismo' => $metabolismo,
+                'metabolismo_wm2' => $mWm2,
                 'aislamiento' => $aislamiento,
+                'aislamiento_clo' => $clo,
+                'aclimatado' => $aclimatado,
+                'interior_exterior' => $interiorExterior,
                 'indice_viento_wci' => $eval['wci'],
                 'sensacion_termica_c' => $eval['sensacion'],
                 'nivel_riesgo' => $eval['riesgo'],
                 'tiempo_limite_exposicion' => $eval['tle'],
+                'ireq_min_clo' => isset($iso['minimo']['IREQ_clo']) ? round((float) $iso['minimo']['IREQ_clo'], 2) : null,
+                'ireq_neu_clo' => isset($iso['neutro']['IREQ_clo']) ? round((float) $iso['neutro']['IREQ_clo'], 2) : null,
+                'ropa_resultante_clo' => isset($iso['ropaUsadaResultante_clo']) ? round((float) $iso['ropaUsadaResultante_clo'], 2) : null,
+                'ropa_req_min_clo' => isset($iso['minimo']['ropaBasicaRequerida_clo']) ? round((float) $iso['minimo']['ropaBasicaRequerida_clo'], 2) : null,
+                'ropa_req_neu_clo' => isset($iso['neutro']['ropaBasicaRequerida_clo']) ? round((float) $iso['neutro']['ropaBasicaRequerida_clo'], 2) : null,
+                'dle_min_min' => $iso['dle_min_min'] ?? null,
+                'dle_neu_min' => $iso['dle_neu_min'] ?? null,
+                'drec_min' => $iso['drec_min'] ?? null,
+                'riesgo_viento' => $iso['riesgoViento'] ?? null,
+                'riesgo_respiratorio' => $iso['respiratorio'] ?? null,
+                'pa_kpa' => $iso['auxiliares']['pa_kpa'] ?? null,
+                'hum_abs_gm3' => $iso['auxiliares']['hum_abs_gm3'] ?? null,
+                'iso_accion' => $iso['accion'] ?? null,
+                'iso_avisos' => $iso['avisos'] ?? [],
                 'is_compliant' => $eval['compliant'],
                 'latitude' => $latitude !== null ? (float) $latitude : null,
                 'longitude' => $longitude !== null ? (float) $longitude : null,
@@ -2319,7 +2433,7 @@ class MobileApiController extends Controller
                 'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
                 'location_description' => $locationRaw,
                 'observations' => $request->input('observations') ?? $request->input('observaciones'),
-                'photo_paths' => !empty($uploadedImages) ? $uploadedImages : null,
+                'photo_paths' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->photo_paths : null),
                 'staff_id' => $staffId,
                 'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
                 'registered_by' => $rawCreatedBy ?: ($measurement ? $measurement->registered_by : 'Técnico de Campo'),
@@ -2337,6 +2451,8 @@ class MobileApiController extends Controller
             $module->points_completed = $module->coldStressMeasurements()->count();
             $module->save();
 
+            $finalUrls = $this->formatStoredImageUrls($measurement->photo_paths);
+
             return response()->json([
                 'success' => true,
                 'message' => "Punto de medición de estrés por frío #{$measurement->point_number} registrado exitosamente.",
@@ -2347,7 +2463,22 @@ class MobileApiController extends Controller
                 'points_completed' => $module->points_completed,
                 'indice_viento_wci' => $measurement->indice_viento_wci,
                 'sensacion_termica_c' => $measurement->sensacion_termica_c,
+                'nivel_riesgo' => $measurement->nivel_riesgo,
+                'tiempo_limite_exposicion' => $measurement->tiempo_limite_exposicion,
+                'ireq_min_clo' => $measurement->ireq_min_clo,
+                'ireq_neu_clo' => $measurement->ireq_neu_clo,
+                'ropa_resultante_clo' => $measurement->ropa_resultante_clo,
+                'dle_min_min' => $measurement->dle_min_min,
+                'dle_neu_min' => $measurement->dle_neu_min,
+                'drec_min' => $measurement->drec_min,
+                'riesgo_viento' => $measurement->riesgo_viento,
+                'riesgo_respiratorio' => $measurement->riesgo_respiratorio,
+                'iso_accion' => $measurement->iso_accion,
+                'iso_avisos' => $measurement->iso_avisos,
                 'is_compliant' => $measurement->is_compliant,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
             ], $statusCode);
         });
     }
@@ -2395,6 +2526,7 @@ class MobileApiController extends Controller
             return [
                 'id' => $item->id,
                 'remote_id' => (string) $item->id,
+                'local_uuid' => $item->local_uuid,
                 'point_number' => $item->point_number ?: str_pad($index + 1, 2, '0', STR_PAD_LEFT),
                 'measurement_date' => $item->measurement_date ? $item->measurement_date->format('Y-m-d') : null,
                 'measurement_time' => $item->measurement_time,
@@ -2582,11 +2714,12 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone') ?? '20K';
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
         $locationRaw = $request->input('location');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -2599,17 +2732,8 @@ class MobileApiController extends Controller
             $locationRaw = "Zona {$utmZone} E: {$eF} N: {$nF}";
         }
 
+        $localUuid = $request->input('local_uuid');
         $measurementId = $request->input('id') ?? $request->input('remote_id');
-        $measurement = null;
-        if (!empty($measurementId)) {
-            $measurement = $module->rebaMeasurements()->find($measurementId);
-        }
-        if (!$measurement && $request->filled('point_number')) {
-            $measurement = $module->rebaMeasurements()->where('point_number', $request->input('point_number'))->first();
-        }
-
-        $existingCount = $module->rebaMeasurements()->count();
-        $pointNumber = $request->input('point_number') ?? str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT);
 
         $pModApi = (int) ($request->input('piernas_mod') ?? 0);
         if ($request->has('piernas_flexion_30_60') || $request->has('piernas_flexion_mas_60')) {
@@ -2618,105 +2742,118 @@ class MobileApiController extends Controller
             $pModApi = $pMod30 + $pMod60;
         }
 
-        $data = [
-            'point_number' => $measurement ? $measurement->point_number : $pointNumber,
-            'measurement_date' => $measurementDate,
-            'measurement_time' => $measurementTime,
-            'area_sector' => $areaSector,
-            'puesto_trabajo' => $puestoTrabajo,
-            'factor_riesgo' => $factorRiesgo,
-            'num_trabajadores' => $numTrabajadores,
-            'nombres_trabajadores' => $nombres,
-            'edad' => $request->input('edad'),
-            'tiempo_exposicion_horas' => $request->filled('tiempo_exposicion_horas') ? (float) $request->input('tiempo_exposicion_horas') : null,
-            'procedimiento_escrito' => $request->input('procedimiento_escrito'),
-            'capacitacion' => $request->input('capacitacion'),
-            'fuerza_agarre' => $request->input('fuerza_agarre'),
-            'carga_peso_kg' => $request->filled('carga_peso_kg') ? (float) $request->input('carga_peso_kg') : null,
-            'distancia_m' => $request->filled('distancia_m') ? (float) $request->input('distancia_m') : null,
-            'ayuda_mecanica' => $request->input('ayuda_mecanica'),
-            'descripcion_carga' => $request->input('descripcion_carga'),
-            'manifestacion_temprana' => $request->input('manifestacion_temprana'),
-            'ubicacion_sintoma' => $request->input('ubicacion_sintoma'),
-            'tareas' => $tareas,
-            'observaciones' => $request->input('observaciones'),
-            'image_path' => $uploadedImages[0] ?? ($measurement ? $measurement->image_path : null),
-            'images' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->images : null),
-            'location' => $locationRaw,
-            'latitude' => $latitude !== null ? (float) $latitude : null,
-            'longitude' => $longitude !== null ? (float) $longitude : null,
-            'utm_zone' => $utmZone,
-            'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
-            'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
-            'tronco_base' => (int) ($request->input('tronco_base') ?? 1),
-            'tronco_mod' => (int) ($request->input('tronco_mod') ?? 0),
-            'cuello_base' => (int) ($request->input('cuello_base') ?? 1),
-            'cuello_mod' => (int) ($request->input('cuello_mod') ?? 0),
-            'piernas_base' => (int) ($request->input('piernas_base') ?? 1),
-            'piernas_mod' => $pModApi,
-            'carga_fuerza' => (int) ($request->input('carga_fuerza') ?? 0),
-            'carga_brusca' => (int) ($request->input('carga_brusca') ?? 0),
-            'brazo_base' => (int) ($request->input('brazo_base') ?? 1),
-            'brazo_abduccion' => (int) ($request->input('brazo_abduccion') ?? 0),
-            'brazo_hombro_elevado' => (int) ($request->input('brazo_hombro_elevado') ?? 0),
-            'brazo_apoyo_gravedad' => (int) ($request->input('brazo_apoyo_gravedad') ?? 0),
-            'antebrazo_base' => (int) ($request->input('antebrazo_base') ?? 1),
-            'muneca_base' => (int) ($request->input('muneca_base') ?? 1),
-            'muneca_mod' => (int) ($request->input('muneca_mod') ?? 0),
-            'agarre' => (int) ($request->input('agarre') ?? 0),
-            'actividad_estatica' => (int) ($request->input('actividad_estatica') ?? 0),
-            'actividad_repetitiva' => (int) ($request->input('actividad_repetitiva') ?? 0),
-            'actividad_inestable' => (int) ($request->input('actividad_inestable') ?? 0),
-            'score_tabla_a' => $calc['score_tabla_a'],
-            'score_a' => $calc['score_a'],
-            'score_tabla_b' => $calc['score_tabla_b'],
-            'score_b' => $calc['score_b'],
-            'score_c' => $calc['score_c'],
-            'score_actividad' => $calc['score_actividad'],
-            'score_final' => $calc['score_final'],
-            'risk_level' => $calc['risk_level'],
-            'action_level' => $calc['action_level'],
-            'risk_theme' => $calc['risk_theme'],
-            'registered_by' => $registeredByName,
-            'staff_id' => $staffId,
-        ];
-
-        if ($measurement) {
-            $measurement->update($data);
-            $statusCode = 200;
-        } else {
-            $measurement = $module->rebaMeasurements()->create($data);
-            $statusCode = 201;
-        }
-
-        $module->points_completed = $module->rebaMeasurements()->count();
-        $module->save();
-
-        $finalImages = $measurement->images ?? $uploadedImages;
-        if (is_string($finalImages)) {
-            $finalImages = json_decode($finalImages, true) ?: [];
-        }
-        $formattedUrls = [];
-        if (is_array($finalImages)) {
-            foreach ($finalImages as $img) {
-                if (!empty($img)) {
-                    $formattedUrls[] = str_starts_with($img, 'http') ? $img : asset($img);
-                }
+        return DB::transaction(function () use (
+            $module, $request, $localUuid, $measurementId, $measurementDate, $measurementTime,
+            $areaSector, $puestoTrabajo, $factorRiesgo, $numTrabajadores, $nombres, $tareas,
+            $uploadedImages, $locationRaw, $latitude, $longitude, $utmZone, $utmEasting,
+            $utmNorthing, $pModApi, $calc, $registeredByName, $staffId
+        ) {
+            $measurement = null;
+            if (!empty($localUuid)) {
+                $measurement = $module->rebaMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
             }
-        }
+            if (!$measurement && !empty($measurementId)) {
+                $measurement = $module->rebaMeasurements()->lockForUpdate()->find($measurementId);
+            }
+            if (!$measurement && $request->filled('point_number')) {
+                $measurement = $module->rebaMeasurements()->lockForUpdate()->where('point_number', $request->input('point_number'))->first();
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Evaluación REBA #{$measurement->point_number} guardada exitosamente.",
-            'id' => $measurement->id,
-            'remote_id' => (string) $measurement->id,
-            'point_number' => $measurement->point_number,
-            'score_final' => $measurement->score_final,
-            'risk_level' => $measurement->risk_level,
-            'points_completed' => $module->points_completed,
-            'images' => $formattedUrls,
-            'image_urls' => $formattedUrls,
-        ], $statusCode);
+            $existingCount = $module->rebaMeasurements()->count();
+            $pointNumber = $request->input('point_number') ?? str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT);
+
+            $data = [
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
+                'point_number' => $measurement ? $measurement->point_number : $pointNumber,
+                'measurement_date' => $measurementDate,
+                'measurement_time' => $measurementTime,
+                'area_sector' => $areaSector,
+                'puesto_trabajo' => $puestoTrabajo,
+                'factor_riesgo' => $factorRiesgo,
+                'num_trabajadores' => $numTrabajadores,
+                'nombres_trabajadores' => $nombres,
+                'edad' => $request->input('edad'),
+                'tiempo_exposicion_horas' => $request->filled('tiempo_exposicion_horas') ? (float) $request->input('tiempo_exposicion_horas') : null,
+                'procedimiento_escrito' => $request->input('procedimiento_escrito'),
+                'capacitacion' => $request->input('capacitacion'),
+                'fuerza_agarre' => $request->input('fuerza_agarre'),
+                'carga_peso_kg' => $request->filled('carga_peso_kg') ? (float) $request->input('carga_peso_kg') : null,
+                'distancia_m' => $request->filled('distancia_m') ? (float) $request->input('distancia_m') : null,
+                'ayuda_mecanica' => $request->input('ayuda_mecanica'),
+                'descripcion_carga' => $request->input('descripcion_carga'),
+                'manifestacion_temprana' => $request->input('manifestacion_temprana'),
+                'ubicacion_sintoma' => $request->input('ubicacion_sintoma'),
+                'tareas' => $tareas,
+                'observaciones' => $request->input('observaciones'),
+                'image_path' => $uploadedImages[0] ?? ($measurement ? $measurement->image_path : null),
+                'images' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->images : null),
+                'location' => $locationRaw,
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'tronco_base' => (int) ($request->input('tronco_base') ?? 1),
+                'tronco_mod' => (int) ($request->input('tronco_mod') ?? 0),
+                'cuello_base' => (int) ($request->input('cuello_base') ?? 1),
+                'cuello_mod' => (int) ($request->input('cuello_mod') ?? 0),
+                'piernas_base' => (int) ($request->input('piernas_base') ?? 1),
+                'piernas_mod' => $pModApi,
+                'carga_fuerza' => (int) ($request->input('carga_fuerza') ?? 0),
+                'carga_brusca' => (int) ($request->input('carga_brusca') ?? 0),
+                'brazo_base' => (int) ($request->input('brazo_base') ?? 1),
+                'brazo_abduccion' => (int) ($request->input('brazo_abduccion') ?? 0),
+                'brazo_hombro_elevado' => (int) ($request->input('brazo_hombro_elevado') ?? 0),
+                'brazo_apoyo_gravedad' => (int) ($request->input('brazo_apoyo_gravedad') ?? 0),
+                'antebrazo_base' => (int) ($request->input('antebrazo_base') ?? 1),
+                'muneca_base' => (int) ($request->input('muneca_base') ?? 1),
+                'muneca_mod' => (int) ($request->input('muneca_mod') ?? 0),
+                'agarre' => (int) ($request->input('agarre') ?? 0),
+                'actividad_estatica' => (int) ($request->input('actividad_estatica') ?? 0),
+                'actividad_repetitiva' => (int) ($request->input('actividad_repetitiva') ?? 0),
+                'actividad_inestable' => (int) ($request->input('actividad_inestable') ?? 0),
+                'score_tabla_a' => $calc['score_tabla_a'],
+                'score_a' => $calc['score_a'],
+                'score_tabla_b' => $calc['score_tabla_b'],
+                'score_b' => $calc['score_b'],
+                'score_c' => $calc['score_c'],
+                'score_actividad' => $calc['score_actividad'],
+                'score_final' => $calc['score_final'],
+                'risk_level' => $calc['risk_level'],
+                'action_level' => $calc['action_level'],
+                'risk_theme' => $calc['risk_theme'],
+                'registered_by' => $registeredByName,
+                'staff_id' => $staffId,
+            ];
+
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->rebaMeasurements()->create($data);
+                $statusCode = 201;
+            }
+
+            $module->points_completed = $module->rebaMeasurements()->count();
+            $module->save();
+
+            $formattedUrls = $this->formatStoredImageUrls($measurement->images ?? $uploadedImages);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Evaluación REBA #{$measurement->point_number} guardada exitosamente.",
+                'id' => $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
+                'point_number' => $measurement->point_number,
+                'score_final' => $measurement->score_final,
+                'risk_level' => $measurement->risk_level,
+                'points_completed' => $module->points_completed,
+                'images' => $formattedUrls,
+                'image_urls' => $formattedUrls,
+                'saved_images_count' => count($formattedUrls),
+            ], $statusCode);
+        });
     }
 
     /**
@@ -2762,6 +2899,7 @@ class MobileApiController extends Controller
             return [
                 'id' => $item->id,
                 'remote_id' => (string) $item->id,
+                'local_uuid' => $item->local_uuid,
                 'point_number' => $item->point_number ?: str_pad($index + 1, 2, '0', STR_PAD_LEFT),
                 'measurement_date' => $item->measurement_date ? $item->measurement_date->format('Y-m-d') : null,
                 'measurement_time' => $item->measurement_time,
@@ -2954,11 +3092,12 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone') ?? '20K';
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
         $locationRaw = $request->input('location');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -2971,122 +3110,126 @@ class MobileApiController extends Controller
             $locationRaw = "Zona {$utmZone} E: {$eF} N: {$nF}";
         }
 
+        $localUuid = $request->input('local_uuid');
         $measurementId = $request->input('id') ?? $request->input('remote_id');
-        $measurement = null;
-        if (!empty($measurementId)) {
-            $measurement = $module->rosaMeasurements()->find($measurementId);
-        }
-        if (!$measurement && $request->filled('point_number')) {
-            $measurement = $module->rosaMeasurements()->where('point_number', $request->input('point_number'))->first();
-        }
 
-        $existingCount = $module->rosaMeasurements()->count();
-        $pointNumber = $request->input('point_number') ?? str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT);
-
-        $data = [
-            'point_number' => $measurement ? $measurement->point_number : $pointNumber,
-            'measurement_date' => $measurementDate,
-            'measurement_time' => $measurementTime,
-            'area_sector' => $areaSector,
-            'puesto_trabajo' => $puestoTrabajo,
-            'factor_riesgo' => $factorRiesgo,
-            'num_trabajadores' => $numTrabajadores,
-            'nombres_trabajadores' => $nombres,
-            'edad' => $request->input('edad'),
-            'tiempo_exposicion_horas' => $request->filled('tiempo_exposicion_horas') ? (float) $request->input('tiempo_exposicion_horas') : null,
-            'procedimiento_escrito' => $request->input('procedimiento_escrito'),
-            'capacitacion' => $request->input('capacitacion'),
-            'fuerza_agarre' => $request->input('fuerza_agarre'),
-            'carga_peso_kg' => $request->filled('carga_peso_kg') ? (float) $request->input('carga_peso_kg') : null,
-            'distancia_m' => $request->filled('distancia_m') ? (float) $request->input('distancia_m') : null,
-            'ayuda_mecanica' => $request->input('ayuda_mecanica'),
-            'descripcion_carga' => $request->input('descripcion_carga'),
-            'manifestacion_temprana' => $request->input('manifestacion_temprana'),
-            'ubicacion_sintoma' => $request->input('ubicacion_sintoma'),
-            'tareas' => $tareas,
-            'observaciones' => $request->input('observaciones'),
-            'image_path' => $uploadedImages[0] ?? ($measurement ? $measurement->image_path : null),
-            'images' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->images : null),
-            'location' => $locationRaw,
-            'latitude' => $latitude !== null ? (float) $latitude : null,
-            'longitude' => $longitude !== null ? (float) $longitude : null,
-            'utm_zone' => $utmZone,
-            'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
-            'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
-            'altura_asiento_base' => (int) ($request->input('altura_asiento_base') ?? 1),
-            'altura_asiento_mod' => (int) ($request->input('altura_asiento_mod') ?? 0),
-            'profundidad_base' => (int) ($request->input('profundidad_base') ?? 1),
-            'profundidad_mod' => (int) ($request->input('profundidad_mod') ?? 0),
-            'reposabrazos_base' => (int) ($request->input('reposabrazos_base') ?? 1),
-            'reposabrazos_mod' => (int) ($request->input('reposabrazos_mod') ?? 0),
-            'respaldo_base' => (int) ($request->input('respaldo_base') ?? 1),
-            'respaldo_mod' => (int) ($request->input('respaldo_mod') ?? 0),
-            'silla_tiempo_uso' => (int) ($request->input('silla_tiempo_uso') ?? 0),
-            'pantalla_base' => (int) ($request->input('pantalla_base') ?? 1),
-            'pantalla_mod' => (int) ($request->input('pantalla_mod') ?? 0),
-            'pantalla_tiempo' => (int) ($request->input('pantalla_tiempo') ?? 0),
-            'telefono_base' => (int) ($request->input('telefono_base') ?? 1),
-            'telefono_mod' => (int) ($request->input('telefono_mod') ?? 0),
-            'telefono_tiempo' => (int) ($request->input('telefono_tiempo') ?? 0),
-            'raton_base' => (int) ($request->input('raton_base') ?? 1),
-            'raton_mod' => (int) ($request->input('raton_mod') ?? 0),
-            'raton_tiempo' => (int) ($request->input('raton_tiempo') ?? 0),
-            'teclado_base' => (int) ($request->input('teclado_base') ?? 1),
-            'teclado_mod' => (int) ($request->input('teclado_mod') ?? 0),
-            'teclado_tiempo' => (int) ($request->input('teclado_tiempo') ?? 0),
-            'actividad_estatica' => (int) ($request->input('actividad_estatica') ?? 0),
-            'actividad_repetitiva' => (int) ($request->input('actividad_repetitiva') ?? 0),
-            'actividad_inestable' => (int) ($request->input('actividad_inestable') ?? 0),
-            'score_a' => $calc['score_a'],
-            'score_b' => $calc['score_b'],
-            'score_c' => $calc['score_c'],
-            'score_d' => $calc['score_d'],
-            'score_e' => $calc['score_e'],
-            'score_actividad' => $calc['score_actividad'],
-            'score_final' => $calc['score_final'],
-            'risk_level' => $calc['risk_level'],
-            'action_level' => $calc['action_level'],
-            'risk_theme' => $calc['risk_theme'],
-            'registered_by' => $registeredByName,
-            'staff_id' => $staffId,
-        ];
-
-        if ($measurement) {
-            $measurement->update($data);
-            $statusCode = 200;
-        } else {
-            $measurement = $module->rosaMeasurements()->create($data);
-            $statusCode = 201;
-        }
-
-        $module->points_completed = $module->rosaMeasurements()->count();
-        $module->save();
-
-        $finalImages = $measurement->images ?? $uploadedImages;
-        if (is_string($finalImages)) {
-            $finalImages = json_decode($finalImages, true) ?: [];
-        }
-        $formattedUrls = [];
-        if (is_array($finalImages)) {
-            foreach ($finalImages as $img) {
-                if (!empty($img)) {
-                    $formattedUrls[] = str_starts_with($img, 'http') ? $img : asset($img);
-                }
+        return DB::transaction(function () use (
+            $module, $request, $localUuid, $measurementId, $measurementDate, $measurementTime,
+            $areaSector, $puestoTrabajo, $factorRiesgo, $numTrabajadores, $nombres, $tareas,
+            $uploadedImages, $locationRaw, $latitude, $longitude, $utmZone, $utmEasting,
+            $utmNorthing, $calc, $registeredByName, $staffId
+        ) {
+            $measurement = null;
+            if (!empty($localUuid)) {
+                $measurement = $module->rosaMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
             }
-        }
+            if (!$measurement && !empty($measurementId)) {
+                $measurement = $module->rosaMeasurements()->lockForUpdate()->find($measurementId);
+            }
+            if (!$measurement && $request->filled('point_number')) {
+                $measurement = $module->rosaMeasurements()->lockForUpdate()->where('point_number', $request->input('point_number'))->first();
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Evaluación ROSA #{$measurement->point_number} guardada exitosamente.",
-            'id' => $measurement->id,
-            'remote_id' => (string) $measurement->id,
-            'point_number' => $measurement->point_number,
-            'score_final' => $measurement->score_final,
-            'risk_level' => $measurement->risk_level,
-            'points_completed' => $module->points_completed,
-            'images' => $formattedUrls,
-            'image_urls' => $formattedUrls,
-        ], $statusCode);
+            $existingCount = $module->rosaMeasurements()->count();
+            $pointNumber = $request->input('point_number') ?? str_pad($existingCount + 1, 2, '0', STR_PAD_LEFT);
+
+            $data = [
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
+                'point_number' => $measurement ? $measurement->point_number : $pointNumber,
+                'measurement_date' => $measurementDate,
+                'measurement_time' => $measurementTime,
+                'area_sector' => $areaSector,
+                'puesto_trabajo' => $puestoTrabajo,
+                'factor_riesgo' => $factorRiesgo,
+                'num_trabajadores' => $numTrabajadores,
+                'nombres_trabajadores' => $nombres,
+                'edad' => $request->input('edad'),
+                'tiempo_exposicion_horas' => $request->filled('tiempo_exposicion_horas') ? (float) $request->input('tiempo_exposicion_horas') : null,
+                'procedimiento_escrito' => $request->input('procedimiento_escrito'),
+                'capacitacion' => $request->input('capacitacion'),
+                'fuerza_agarre' => $request->input('fuerza_agarre'),
+                'carga_peso_kg' => $request->filled('carga_peso_kg') ? (float) $request->input('carga_peso_kg') : null,
+                'distancia_m' => $request->filled('distancia_m') ? (float) $request->input('distancia_m') : null,
+                'ayuda_mecanica' => $request->input('ayuda_mecanica'),
+                'descripcion_carga' => $request->input('descripcion_carga'),
+                'manifestacion_temprana' => $request->input('manifestacion_temprana'),
+                'ubicacion_sintoma' => $request->input('ubicacion_sintoma'),
+                'tareas' => $tareas,
+                'observaciones' => $request->input('observaciones'),
+                'image_path' => $uploadedImages[0] ?? ($measurement ? $measurement->image_path : null),
+                'images' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->images : null),
+                'location' => $locationRaw,
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'altura_asiento_base' => (int) ($request->input('altura_asiento_base') ?? 1),
+                'altura_asiento_mod' => (int) ($request->input('altura_asiento_mod') ?? 0),
+                'profundidad_base' => (int) ($request->input('profundidad_base') ?? 1),
+                'profundidad_mod' => (int) ($request->input('profundidad_mod') ?? 0),
+                'reposabrazos_base' => (int) ($request->input('reposabrazos_base') ?? 1),
+                'reposabrazos_mod' => (int) ($request->input('reposabrazos_mod') ?? 0),
+                'respaldo_base' => (int) ($request->input('respaldo_base') ?? 1),
+                'respaldo_mod' => (int) ($request->input('respaldo_mod') ?? 0),
+                'silla_tiempo_uso' => (int) ($request->input('silla_tiempo_uso') ?? 0),
+                'pantalla_base' => (int) ($request->input('pantalla_base') ?? 1),
+                'pantalla_mod' => (int) ($request->input('pantalla_mod') ?? 0),
+                'pantalla_tiempo' => (int) ($request->input('pantalla_tiempo') ?? 0),
+                'telefono_base' => (int) ($request->input('telefono_base') ?? 1),
+                'telefono_mod' => (int) ($request->input('telefono_mod') ?? 0),
+                'telefono_tiempo' => (int) ($request->input('telefono_tiempo') ?? 0),
+                'raton_base' => (int) ($request->input('raton_base') ?? 1),
+                'raton_mod' => (int) ($request->input('raton_mod') ?? 0),
+                'raton_tiempo' => (int) ($request->input('raton_tiempo') ?? 0),
+                'teclado_base' => (int) ($request->input('teclado_base') ?? 1),
+                'teclado_mod' => (int) ($request->input('teclado_mod') ?? 0),
+                'teclado_tiempo' => (int) ($request->input('teclado_tiempo') ?? 0),
+                'actividad_estatica' => (int) ($request->input('actividad_estatica') ?? 0),
+                'actividad_repetitiva' => (int) ($request->input('actividad_repetitiva') ?? 0),
+                'actividad_inestable' => (int) ($request->input('actividad_inestable') ?? 0),
+                'score_a' => $calc['score_a'],
+                'score_b' => $calc['score_b'],
+                'score_c' => $calc['score_c'],
+                'score_d' => $calc['score_d'],
+                'score_e' => $calc['score_e'],
+                'score_actividad' => $calc['score_actividad'],
+                'score_final' => $calc['score_final'],
+                'risk_level' => $calc['risk_level'],
+                'action_level' => $calc['action_level'],
+                'risk_theme' => $calc['risk_theme'],
+                'registered_by' => $registeredByName,
+                'staff_id' => $staffId,
+            ];
+
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->rosaMeasurements()->create($data);
+                $statusCode = 201;
+            }
+
+            $module->points_completed = $module->rosaMeasurements()->count();
+            $module->save();
+
+            $formattedUrls = $this->formatStoredImageUrls($measurement->images ?? $uploadedImages);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Evaluación ROSA #{$measurement->point_number} guardada exitosamente.",
+                'id' => $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
+                'point_number' => $measurement->point_number,
+                'score_final' => $measurement->score_final,
+                'risk_level' => $measurement->risk_level,
+                'points_completed' => $module->points_completed,
+                'images' => $formattedUrls,
+                'image_urls' => $formattedUrls,
+                'saved_images_count' => count($formattedUrls),
+            ], $statusCode);
+        });
     }
 
     /**
@@ -3353,11 +3496,12 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone') ?? '20K';
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
         $locationRaw = $request->input('location');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -3516,6 +3660,7 @@ class MobileApiController extends Controller
                 'points_completed' => $module->points_completed,
                 'images' => $formattedUrls,
                 'image_urls' => $formattedUrls,
+                'saved_images_count' => count($formattedUrls),
             ], $statusCode);
         });
     }
@@ -3782,11 +3927,12 @@ class MobileApiController extends Controller
         // Coordenadas
         $latitude = $request->input('latitude') ?? $request->input('lat');
         $longitude = $request->input('longitude') ?? $request->input('lng');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone') ?? '20K';
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
         $locationRaw = $request->input('location');
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone);
             $latitude = $conv['lat'];
@@ -3945,6 +4091,7 @@ class MobileApiController extends Controller
                 'points_completed' => $module->points_completed,
                 'images' => $formattedUrls,
                 'image_urls' => $formattedUrls,
+                'saved_images_count' => count($formattedUrls),
             ], $statusCode);
         });
     }
@@ -3966,6 +4113,300 @@ class MobileApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Medición de Carga de Fuego por Peso eliminada correctamente.',
+            'points_completed' => $module->points_completed,
+        ]);
+    }
+
+    // =========================================================================
+    // CARGA DE FUEGO UNIFICADA (Peso + Producción + Almacenamiento por Área)
+    // =========================================================================
+
+    /**
+     * Obtener áreas de Carga de Fuego Unificada (incluye legacy actividad y peso).
+     */
+    public function getFireLoadMeasurements(Request $request, $moduleId)
+    {
+        $module = MeasurementModule::findOrFail($moduleId);
+        $controller = new \App\Http\Controllers\FireLoadController();
+        $measurements = $controller->collectUnifiedMeasurements($module);
+
+        return response()->json([
+            'success' => true,
+            'module_id' => (string) $module->id,
+            'module_name' => $module->name,
+            'measurements' => $measurements->values(),
+        ]);
+    }
+
+    /**
+     * Guardar un área de Carga de Fuego Unificada desde la app móvil.
+     */
+    public function storeFireLoadMeasurement(Request $request, $moduleId)
+    {
+        $module = MeasurementModule::findOrFail($moduleId);
+
+        $macroarea = trim((string) ($request->input('macroarea') ?? ''));
+        $sectorName = trim((string) ($request->input('sector_name') ?? $request->input('sector') ?? 'Área 01'));
+
+        $dimensions = $request->input('dimensions');
+        if (is_string($dimensions)) {
+            $dimensions = json_decode($dimensions, true) ?: [];
+        }
+        $yiLargo = (float) ($dimensions['yi_largo'] ?? $request->input('yi_largo') ?? $request->input('largo') ?? 0.0);
+        $xiAncho = (float) ($dimensions['xi_ancho'] ?? $request->input('xi_ancho') ?? $request->input('ancho') ?? 0.0);
+        $areaM2 = (float) ($dimensions['area_m2'] ?? $request->input('area_m2') ?? ($yiLargo * $xiAncho));
+        if ($areaM2 <= 0 && $yiLargo > 0 && $xiAncho > 0) {
+            $areaM2 = round($yiLargo * $xiAncho, 2);
+        }
+        $dimensions = [
+            'yi_largo' => $yiLargo,
+            'xi_ancho' => $xiAncho,
+            'area_m2' => $areaM2,
+        ];
+
+        $rawItems = $request->input('items');
+        if (is_string($rawItems)) {
+            $rawItems = json_decode($rawItems, true) ?: [];
+        }
+        $rawMaterials = $request->input('materials');
+        if (is_string($rawMaterials)) {
+            $rawMaterials = json_decode($rawMaterials, true) ?: [];
+        }
+        $rawActivities = $request->input('activities');
+        if (is_string($rawActivities)) {
+            $rawActivities = json_decode($rawActivities, true) ?: [];
+        }
+        $items = \App\Support\CargaFuego::normalizeLegacyItems(
+            is_array($rawItems) ? $rawItems : [],
+            is_array($rawMaterials) ? $rawMaterials : [],
+            is_array($rawActivities) ? $rawActivities : []
+        );
+
+        $fireEquipments = $request->input('fire_equipments') ?? $request->input('equipos');
+        if (is_string($fireEquipments)) {
+            $fireEquipments = json_decode($fireEquipments, true) ?: [];
+        }
+        $fireEquipments = is_array($fireEquipments) ? array_values($fireEquipments) : [];
+
+        $calc = \App\Support\CargaFuego::calcular([
+            'codigo' => $request->input('point_number'),
+            'nombre' => $sectorName,
+            'largo' => $yiLargo,
+            'ancho' => $xiAncho,
+            'superficie_m2' => $areaM2 > 0 ? $areaM2 : null,
+            'Ra' => $request->filled('ra_value') ? (float) $request->input('ra_value') : null,
+            'items' => $items,
+        ]);
+
+        $qsMcalM2 = $calc['Qp_Mcal_m2'] !== null ? round((float) $calc['Qp_Mcal_m2'], 2) : 0.0;
+        $qsMjM2 = $calc['Qp_MJ_m2'] !== null ? round((float) $calc['Qp_MJ_m2'], 2) : 0.0;
+        $riskLevel = \App\Support\CargaFuego::formatRiskLabel($calc['riesgo']);
+        $riskColor = \App\Support\CargaFuego::riskTheme($calc['riesgo']);
+
+        $measuredAt = $request->input('measured_at') ?? $request->input('measurement_date');
+        $measurementDate = Carbon::now()->format('Y-m-d');
+        $measurementTime = Carbon::now()->format('H:i:s');
+        if (!empty($measuredAt)) {
+            try {
+                $dt = Carbon::parse($measuredAt);
+                $measurementDate = $dt->format('Y-m-d');
+                $measurementTime = $dt->format('H:i:s');
+            } catch (\Throwable $e) {
+            }
+        }
+        if ($request->filled('measurement_time')) {
+            $measurementTime = $request->input('measurement_time');
+        }
+
+        $staffId = $request->input('staff_id');
+        $rawCreatedBy = $request->input('created_by') ?? $request->input('registered_by');
+        $registeredByName = 'Técnico de Campo';
+        if (empty($staffId) && !empty($rawCreatedBy)) {
+            if (is_numeric($rawCreatedBy)) {
+                $staffId = (int) $rawCreatedBy;
+            } else {
+                $registeredByName = trim($rawCreatedBy);
+                $foundStaff = Staff::where('name', $registeredByName)->first();
+                if ($foundStaff) {
+                    $staffId = $foundStaff->id;
+                }
+            }
+        }
+        if (empty($staffId)) {
+            $staffId = $module->field_staff_id;
+        }
+        if ($staffId) {
+            $st = Staff::find($staffId);
+            if ($st) {
+                $registeredByName = $st->name;
+            }
+        }
+
+        $uploadedImages = [];
+        $uploadDir = public_path('uploads/measurements/fire_load');
+        if (!File::isDirectory($uploadDir)) {
+            File::makeDirectory($uploadDir, 0755, true, true);
+        }
+        foreach (['images', 'photos'] as $fieldKey) {
+            if ($request->hasFile($fieldKey)) {
+                $files = $request->file($fieldKey);
+                $files = is_array($files) ? $files : [$files];
+                foreach ($files as $file) {
+                    if ($file && $file->isValid()) {
+                        $fn = 'fuego_' . $module->id . '_' . time() . '_' . Str::random(8) . '.' . $file->getClientOriginalExtension();
+                        $file->move($uploadDir, $fn);
+                        $uploadedImages[] = 'uploads/measurements/fire_load/' . $fn;
+                    }
+                }
+            }
+        }
+        $inputUrls = $request->input('image_urls');
+        if (is_string($inputUrls)) {
+            $inputUrls = json_decode($inputUrls, true);
+        }
+        if (is_array($inputUrls)) {
+            foreach ($inputUrls as $u) {
+                if (is_string($u) && !in_array($u, $uploadedImages)) {
+                    $uploadedImages[] = $u;
+                }
+            }
+        }
+
+        $latitude = $request->input('latitude') ?? $request->input('lat');
+        $longitude = $request->input('longitude') ?? $request->input('lng');
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone(
+            $request->input('utm_zone'),
+            $latitude !== null ? (float) $latitude : null,
+            $longitude !== null ? (float) $longitude : null
+        );
+        $utmEasting = $request->input('utm_easting') ?? $request->input('easting');
+        $utmNorthing = $request->input('utm_northing') ?? $request->input('northing');
+        if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
+            $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone);
+            $latitude = $conv['lat'];
+            $longitude = $conv['lng'];
+        }
+        $locationRaw = $request->input('location') ?? '';
+        if (empty($locationRaw) && !empty($utmEasting) && !empty($utmNorthing)) {
+            $locationRaw = 'E: ' . number_format((float) $utmEasting, 3, '.', '') . ', N: ' . number_format((float) $utmNorthing, 3, '.', '') . ", Z: {$utmZone}";
+        }
+
+        $measurementId = $request->input('id') ?? $request->input('remote_id');
+        $localUuid = $request->input('local_uuid');
+
+        return DB::transaction(function () use (
+            $module, $request, $measurementId, $localUuid, $measurementDate, $measurementTime,
+            $macroarea, $sectorName, $dimensions, $yiLargo, $xiAncho, $areaM2, $items,
+            $fireEquipments, $calc, $qsMjM2, $qsMcalM2, $riskLevel, $riskColor,
+            $uploadedImages, $locationRaw, $latitude, $longitude, $utmZone, $utmEasting,
+            $utmNorthing, $registeredByName, $staffId
+        ) {
+            $measurement = null;
+            if (!empty($measurementId)) {
+                $measurement = $module->fireWeightMeasurements()->lockForUpdate()->find($measurementId);
+            }
+            if (!$measurement && !empty($localUuid)) {
+                $measurement = $module->fireWeightMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
+            }
+
+            if ($measurement) {
+                $pointNumber = $request->input('point_number') ?: $measurement->point_number;
+            } else {
+                $reqPoint = $request->input('point_number');
+                if (!empty($reqPoint) && !$module->fireWeightMeasurements()->where('point_number', $reqPoint)->exists()) {
+                    $pointNumber = $reqPoint;
+                } else {
+                    $idx = $module->actualMeasurementsCount() + 1;
+                    $pointNumber = 'A-' . str_pad($idx, 2, '0', STR_PAD_LEFT);
+                }
+            }
+
+            $data = [
+                'point_number' => $pointNumber,
+                'measurement_date' => $measurementDate,
+                'measurement_time' => $measurementTime,
+                'macroarea' => $macroarea,
+                'sector_name' => $sectorName,
+                'dimensions' => $dimensions,
+                'yi_largo' => $yiLargo,
+                'xi_ancho' => $xiAncho,
+                'area_m2' => $areaM2,
+                'materials' => array_values(array_filter($items, fn ($it) => ($it['tipo'] ?? '') === 'peso')),
+                'items' => $items,
+                'calculation_result' => $calc,
+                'fire_equipments' => $fireEquipments,
+                'qs_mj_m2' => $qsMjM2,
+                'qs_mcal_m2' => $qsMcalM2,
+                'risk_level' => $riskLevel,
+                'risk_nivel' => $calc['nivel'],
+                'risk_color' => $riskColor,
+                'ra_value' => $calc['Ra'],
+                'image_path' => $uploadedImages[0] ?? ($measurement ? $measurement->image_path : null),
+                'images' => !empty($uploadedImages) ? $uploadedImages : ($measurement ? $measurement->images : null),
+                'location' => $locationRaw,
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'observations' => $request->input('observations') ?? $request->input('observaciones'),
+                'registered_by' => $registeredByName,
+                'staff_id' => $staffId,
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : (string) Str::uuid()),
+            ];
+
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->fireWeightMeasurements()->create($data);
+                $statusCode = 201;
+            }
+
+            $module->points_completed = $module->actualMeasurementsCount();
+            $module->save();
+
+            $finalUrls = $this->formatStoredImageUrls($measurement->images);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Área de Carga de Fuego #{$measurement->point_number} guardada exitosamente.",
+                'id' => $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'point_number' => $measurement->point_number,
+                'local_uuid' => $measurement->local_uuid,
+                'qs_mcal_m2' => $measurement->qs_mcal_m2,
+                'qs_mj_m2' => $measurement->qs_mj_m2,
+                'risk_level' => $measurement->risk_level,
+                'risk_nivel' => $measurement->risk_nivel,
+                'ra_value' => $measurement->ra_value,
+                'calc' => $calc,
+                'points_completed' => $module->points_completed,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
+            ], $statusCode);
+        });
+    }
+
+    /**
+     * Eliminar una medición de Carga de Fuego Unificada (en peso o actividad).
+     */
+    public function destroyFireLoadMeasurement($moduleId, $id)
+    {
+        $module = MeasurementModule::findOrFail($moduleId);
+        $measurement = $module->fireWeightMeasurements()->find($id)
+            ?: $module->fireActivityMeasurements()->find($id);
+
+        if ($measurement) {
+            $measurement->delete();
+            $module->points_completed = $module->actualMeasurementsCount();
+            $module->save();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Área de Carga de Fuego eliminada correctamente.',
             'points_completed' => $module->points_completed,
         ]);
     }
@@ -4006,6 +4447,7 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'proyecto_id' => (string) $item->module->project_id,
@@ -4063,6 +4505,7 @@ class MobileApiController extends Controller
     public function storeDosimetryMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'dosimetry');
 
         // Inputs compatibles
         $area = $request->input('area') ?: 'Área Principal';
@@ -4243,14 +4686,14 @@ class MobileApiController extends Controller
         $latitude = $request->input('latitude');
         $longitude = $request->input('longitude');
         $locationRaw = $request->input('location');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone') ?? '20K';
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('easting') ?? $request->input('utm_easting');
         $utmNorthing = $request->input('northing') ?? $request->input('utm_northing');
 
         if (is_array($locationRaw)) {
             $latitude = $latitude ?? ($locationRaw['lat'] ?? ($locationRaw['latitude'] ?? null));
             $longitude = $longitude ?? ($locationRaw['lng'] ?? ($locationRaw['longitude'] ?? null));
-            $utmZone = $utmZone ?? ($locationRaw['utm_zone'] ?? ($locationRaw['zone'] ?? '20K'));
+            $utmZone = $utmZone ?? ($locationRaw['utm_zone'] ?? ($locationRaw['zone'] ?? null));
             $utmEasting = $utmEasting ?? ($locationRaw['easting'] ?? ($locationRaw['utm_easting'] ?? null));
             $utmNorthing = $utmNorthing ?? ($locationRaw['northing'] ?? ($locationRaw['utm_northing'] ?? null));
             if (!empty($locationRaw['formatted'])) {
@@ -4261,7 +4704,7 @@ class MobileApiController extends Controller
             if (is_array($decodedLoc)) {
                 $latitude = $latitude ?? ($decodedLoc['lat'] ?? ($decodedLoc['latitude'] ?? null));
                 $longitude = $longitude ?? ($decodedLoc['lng'] ?? ($decodedLoc['longitude'] ?? null));
-                $utmZone = $utmZone ?? ($decodedLoc['utm_zone'] ?? ($decodedLoc['zone'] ?? '20K'));
+                $utmZone = $utmZone ?? ($decodedLoc['utm_zone'] ?? ($decodedLoc['zone'] ?? null));
                 $utmEasting = $utmEasting ?? ($decodedLoc['easting'] ?? ($decodedLoc['utm_easting'] ?? null));
                 $utmNorthing = $utmNorthing ?? ($decodedLoc['northing'] ?? ($decodedLoc['utm_northing'] ?? null));
                 if (!empty($decodedLoc['formatted'])) {
@@ -4270,6 +4713,7 @@ class MobileApiController extends Controller
             }
         }
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone ?: '20K');
             $latitude = $conv['lat'];
@@ -4401,7 +4845,9 @@ class MobileApiController extends Controller
                 'point_number' => $measurement->point_number,
                 'leq_t_db' => $measurement->leq_t_db,
                 'cumple' => $measurement->cumple,
+                'images' => $finalUrls,
                 'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
                 'points_completed' => $module->points_completed,
             ], $statusCode);
         });
@@ -4470,6 +4916,7 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'proyecto_id' => (string) $item->project_id,
@@ -4485,7 +4932,7 @@ class MobileApiController extends Controller
                     'tipo_zona' => $item->tipo_zona ?: 'Industrial - día',
                     'horario' => $item->horario ?: '08:00 a 22:00',
                     'limite_normativa' => $limite,
-                    'zona_banda' => $item->zona_banda ?: '19K',
+                    'zona_banda' => \App\Support\GeoUtmHelper::resolveZone($item->zona_banda, $item->latitude !== null ? (float) $item->latitude : null, $item->longitude !== null ? (float) $item->longitude : null),
 
                     // Colindancias y Coordenadas
                     'norte_colindancia' => $item->norte_colindancia,
@@ -4557,13 +5004,14 @@ class MobileApiController extends Controller
     public function storeAmbientNoiseMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'ambient_noise');
 
         // Inputs básicos
         $normativa = $request->input('normativa') ?: 'RASIM - ANEXO 12-C';
         $tipoZona = $request->input('tipo_zona') ?: 'Industrial - día';
         $horario = $request->input('horario') ?: '08:00 a 22:00';
         $limiteNormativa = (float) ($request->input('limite_normativa') ?? 68.0);
-        $zonaBanda = $request->input('zona_banda') ?: '19K';
+        $zonaBanda = \App\Support\GeoUtmHelper::resolveZone($request->input('zona_banda'), $request->filled('latitude') ? (float) $request->input('latitude') : null, $request->filled('longitude') ? (float) $request->input('longitude') : null);
 
         // Colindancias y Coordenadas
         $norteColindancia = $request->input('norte_colindancia');
@@ -4935,7 +5383,9 @@ class MobileApiController extends Controller
             'point_number' => $measurement->point_number,
             'leq_d' => $measurement->leq_d,
             'is_compliant' => $measurement->is_compliant,
+            'images' => $finalUrls,
             'image_urls' => $finalUrls,
+            'saved_images_count' => count($finalUrls),
             'points_completed' => $module->points_completed,
         ], $statusCode);
     }
@@ -5033,6 +5483,7 @@ class MobileApiController extends Controller
     public function storeOpacityMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'opacity');
 
         // Resolver Staff
         $staffId = null;
@@ -5131,14 +5582,14 @@ class MobileApiController extends Controller
         $latitude = $request->input('latitude');
         $longitude = $request->input('longitude');
         $locationRaw = $request->input('location');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zone', '19K');
+        $utmZone = $request->input('utm_zone') ?? $request->input('zone');
         $utmEasting = $request->input('easting') ?? $request->input('utm_easting');
         $utmNorthing = $request->input('northing') ?? $request->input('utm_northing');
 
         if (is_array($locationRaw)) {
             $latitude = $latitude ?? ($locationRaw['lat'] ?? ($locationRaw['latitude'] ?? null));
             $longitude = $longitude ?? ($locationRaw['lng'] ?? ($locationRaw['longitude'] ?? null));
-            $utmZone = $utmZone ?? ($locationRaw['utm_zone'] ?? ($locationRaw['zone'] ?? '19K'));
+            $utmZone = $utmZone ?? ($locationRaw['utm_zone'] ?? ($locationRaw['zone'] ?? null));
             $utmEasting = $utmEasting ?? ($locationRaw['easting'] ?? ($locationRaw['utm_easting'] ?? null));
             $utmNorthing = $utmNorthing ?? ($locationRaw['northing'] ?? ($locationRaw['utm_northing'] ?? null));
             if (!empty($locationRaw['formatted'])) {
@@ -5149,7 +5600,7 @@ class MobileApiController extends Controller
             if (is_array($decodedLoc)) {
                 $latitude = $latitude ?? ($decodedLoc['lat'] ?? ($decodedLoc['latitude'] ?? null));
                 $longitude = $longitude ?? ($decodedLoc['lng'] ?? ($decodedLoc['longitude'] ?? null));
-                $utmZone = $utmZone ?? ($decodedLoc['utm_zone'] ?? ($decodedLoc['zone'] ?? '19K'));
+                $utmZone = $utmZone ?? ($decodedLoc['utm_zone'] ?? ($decodedLoc['zone'] ?? null));
                 $utmEasting = $utmEasting ?? ($decodedLoc['easting'] ?? ($decodedLoc['utm_easting'] ?? null));
                 $utmNorthing = $utmNorthing ?? ($decodedLoc['northing'] ?? ($decodedLoc['utm_northing'] ?? null));
                 if (!empty($decodedLoc['formatted'])) {
@@ -5158,6 +5609,7 @@ class MobileApiController extends Controller
             }
         }
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng((float) $utmEasting, (float) $utmNorthing, $utmZone ?: '19K');
             $latitude = $conv['lat'];
@@ -5224,89 +5676,99 @@ class MobileApiController extends Controller
             }
         }
 
-        // Buscar registro existente para actualizar o crear uno nuevo
+        // Buscar registro existente por local_uuid o id para idempotencia
+        $localUuid = $request->input('local_uuid');
         $measurementId = $request->input('id') ?? $request->input('remote_id');
-        $measurement = null;
-        if (!empty($measurementId)) {
-            $measurement = $module->opacityMeasurements()->find($measurementId);
-        }
-
-        $nextIndex = $module->opacityMeasurements()->count() + 1;
-        $pointNum = $request->input('point_number') ?: ($measurement ? $measurement->point_number : ('V-' . str_pad($nextIndex, 2, '0', STR_PAD_LEFT)));
         $observations = $request->input('observations') ?? $request->input('observaciones');
 
-        $data = [
-            'module_id' => $module->id,
-            'project_id' => $module->project_id,
-            'staff_id' => $staffId,
-            'point_number' => $pointNum,
-            'measurement_date' => $measurementDate,
-            'measurement_time' => $measurementTime,
-            'area' => $area,
-            'altitud' => $altitud,
-            'tipo_vehiculo' => $tipoVehiculo,
-            'marca' => $marca,
-            'modelo' => $modelo,
-            'placa' => $placa,
-            'temp_c' => $tempC,
-            'opa_1' => $opa1,
-            'opa_2' => $opa2,
-            'opa_3' => $opa3,
-            'rpm_1' => $rpm1,
-            'rpm_2' => $rpm2,
-            'rpm_3' => $rpm3,
-            'opa_promedio' => $opaPromedio,
-            'rpm_promedio' => $rpmPromedio,
-            'limite_normativa' => $limite,
-            'is_compliant' => $isCompliant,
-            'latitude' => $latitude !== null ? (float) $latitude : null,
-            'longitude' => $longitude !== null ? (float) $longitude : null,
-            'utm_zone' => $utmZone,
-            'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
-            'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
-            'location_description' => $locationDescription,
-            'observations' => $observations,
-        ];
+        return DB::transaction(function () use (
+            $module, $request, $localUuid, $measurementId, $staffId, $measurementDate,
+            $measurementTime, $area, $altitud, $tipoVehiculo, $marca, $modelo, $placa,
+            $tempC, $opa1, $opa2, $opa3, $rpm1, $rpm2, $rpm3, $opaPromedio, $rpmPromedio,
+            $limite, $isCompliant, $latitude, $longitude, $utmZone, $utmEasting,
+            $utmNorthing, $locationDescription, $observations, $uploadedImages
+        ) {
+            $measurement = null;
+            if (!empty($localUuid)) {
+                $measurement = $module->opacityMeasurements()->lockForUpdate()->where('local_uuid', $localUuid)->first();
+            }
+            if (!$measurement && !empty($measurementId)) {
+                $measurement = $module->opacityMeasurements()->lockForUpdate()->find($measurementId);
+            }
 
-        if (!empty($uploadedImages)) {
-            $data['photo_paths'] = $uploadedImages;
-        }
+            $nextIndex = $module->opacityMeasurements()->count() + 1;
+            $pointNum = $request->input('point_number') ?: ($measurement ? $measurement->point_number : ('V-' . str_pad($nextIndex, 2, '0', STR_PAD_LEFT)));
 
-        if ($measurement) {
-            $measurement->update($data);
-            $statusCode = 200;
-        } else {
-            $measurement = $module->opacityMeasurements()->create($data);
-            $statusCode = 201;
-        }
+            $data = [
+                'module_id' => $module->id,
+                'project_id' => $module->project_id,
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
+                'staff_id' => $staffId,
+                'point_number' => $pointNum,
+                'measurement_date' => $measurementDate,
+                'measurement_time' => $measurementTime,
+                'area' => $area,
+                'altitud' => $altitud,
+                'tipo_vehiculo' => $tipoVehiculo,
+                'marca' => $marca,
+                'modelo' => $modelo,
+                'placa' => $placa,
+                'temp_c' => $tempC,
+                'opa_1' => $opa1,
+                'opa_2' => $opa2,
+                'opa_3' => $opa3,
+                'rpm_1' => $rpm1,
+                'rpm_2' => $rpm2,
+                'rpm_3' => $rpm3,
+                'opa_promedio' => $opaPromedio,
+                'rpm_promedio' => $rpmPromedio,
+                'limite_normativa' => $limite,
+                'is_compliant' => $isCompliant,
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'location_description' => $locationDescription,
+                'observations' => $observations,
+            ];
 
-        $module->points_completed = $module->opacityMeasurements()->count();
-        $module->save();
+            if (!empty($uploadedImages)) {
+                $data['photo_paths'] = $uploadedImages;
+            }
 
-        $finalPhotos = is_array($measurement->photo_paths) ? $measurement->photo_paths : (json_decode($measurement->photo_paths, true) ?: []);
-        $finalUrls = array_values(array_filter(array_map(function ($p) {
-            if (!$p)
-                return null;
-            if (str_starts_with($p, 'http://') || str_starts_with($p, 'https://'))
-                return $p;
-            return asset($p);
-        }, $finalPhotos)));
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->opacityMeasurements()->create($data);
+                $statusCode = 201;
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Medición de opacidad para {$measurement->placa} guardada exitosamente.",
-            'id' => $measurement->id,
-            'remote_id' => (string) $measurement->id,
-            'point_number' => $measurement->point_number,
-            'placa' => $measurement->placa,
-            'area' => $measurement->area,
-            'sector' => $measurement->area,
-            'altitud' => $measurement->altitud,
-            'opa_promedio' => $measurement->opa_promedio,
-            'is_compliant' => $measurement->is_compliant,
-            'image_urls' => $finalUrls,
-            'points_completed' => $module->points_completed,
-        ], $statusCode);
+            $module->points_completed = $module->opacityMeasurements()->count();
+            $module->save();
+
+            $finalUrls = $this->formatStoredImageUrls($measurement->photo_paths);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Medición de opacidad para {$measurement->placa} guardada exitosamente.",
+                'id' => $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
+                'point_number' => $measurement->point_number,
+                'placa' => $measurement->placa,
+                'area' => $measurement->area,
+                'sector' => $measurement->area,
+                'altitud' => $measurement->altitud,
+                'opa_promedio' => $measurement->opa_promedio,
+                'is_compliant' => $measurement->is_compliant,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
+                'points_completed' => $module->points_completed,
+            ], $statusCode);
+        });
     }
 
     /**
@@ -5397,6 +5859,7 @@ class MobileApiController extends Controller
     public function storeGasesMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'gases');
 
         $localUuid = $request->input('local_uuid');
         $id = $request->input('id');
@@ -5656,6 +6119,7 @@ class MobileApiController extends Controller
                 'local_uuid' => $measurement->local_uuid,
                 'images' => $finalUrls,
                 'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
                 'points_completed' => $module->points_completed,
             ], $statusCode);
         });
@@ -5709,6 +6173,7 @@ class MobileApiController extends Controller
                 return [
                     'id' => $item->id,
                     'remote_id' => (string) $item->id,
+                    'local_uuid' => $item->local_uuid,
                     'module_id' => (string) $item->module_id,
                     'monitoreo_id' => (string) $item->module_id,
                     'point_number' => $item->point_number ?: str_pad($index + 1, 2, '0', STR_PAD_LEFT),
@@ -5727,7 +6192,7 @@ class MobileApiController extends Controller
                     'location' => $item->location,
                     'latitude' => $item->latitude !== null ? (float) $item->latitude : null,
                     'longitude' => $item->longitude !== null ? (float) $item->longitude : null,
-                    'utm_zone' => $item->utm_zone ?: '20K',
+                    'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($item->utm_zone, $item->latitude !== null ? (float) $item->latitude : null, $item->longitude !== null ? (float) $item->longitude : null),
                     'utm_easting' => $item->utm_easting !== null ? (float) $item->utm_easting : null,
                     'utm_northing' => $item->utm_northing !== null ? (float) $item->utm_northing : null,
                     'gps_accuracy' => $item->gps_accuracy !== null ? (float) $item->gps_accuracy : null,
@@ -5759,7 +6224,7 @@ class MobileApiController extends Controller
         $location = $request->input('location') ?? $request->input('ubicacion');
         $latitude = $request->input('latitude') ?? $request->input('latitud');
         $longitude = $request->input('longitude') ?? $request->input('longitud');
-        $utmZone = $request->input('utm_zone') ?? $request->input('zona_utm') ?? '20K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone') ?? $request->input('zona_utm'), $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         $utmEasting = $request->input('utm_easting') ?? $request->input('este_utm');
         $utmNorthing = $request->input('utm_northing') ?? $request->input('norte_utm');
         $gpsAccuracy = $request->input('gps_accuracy') ?? $request->input('precision_gps');
@@ -5841,78 +6306,86 @@ class MobileApiController extends Controller
             }
         }
 
-        if (empty($pointNumber)) {
-            $count = $module->photographicInspections()->count();
-            $pointNumber = str_pad($count + 1, 2, '0', STR_PAD_LEFT);
-        }
-
+        $localUuid = $request->input('local_uuid');
         $remoteId = $request->input('id') ?? $request->input('remote_id');
-        $measurement = null;
-        if ($remoteId && is_numeric($remoteId)) {
-            $measurement = $module->photographicInspections()->find($remoteId);
-        }
 
-        $data = [
-            'point_number' => $pointNumber,
-            'inspection_date' => $inspectionDate,
-            'inspection_time' => $inspectionTime,
-            'area' => $area,
-            'observation' => $observation,
-            'description' => $description,
-            'location' => $location,
-            'latitude' => $latitude !== null ? (float) $latitude : null,
-            'longitude' => $longitude !== null ? (float) $longitude : null,
-            'utm_zone' => $utmZone,
-            'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
-            'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
-            'gps_accuracy' => $gpsAccuracy !== null ? (float) $gpsAccuracy : null,
-            'registered_by' => $request->input('registered_by') ?? $request->input('created_by'),
-            'staff_id' => $request->input('staff_id'),
-        ];
+        return DB::transaction(function () use (
+            $module, $request, $localUuid, $remoteId, $pointNumber, $inspectionDate,
+            $inspectionTime, $area, $observation, $description, $location, $latitude,
+            $longitude, $utmZone, $utmEasting, $utmNorthing, $gpsAccuracy, $uploadedImages
+        ) {
+            $measurement = null;
+            if (!empty($localUuid)) {
+                $measurement = $module->photographicInspections()->lockForUpdate()->where('local_uuid', $localUuid)->first();
+            }
+            if (!$measurement && $remoteId && is_numeric($remoteId)) {
+                $measurement = $module->photographicInspections()->lockForUpdate()->find($remoteId);
+            }
 
-        if (!empty($uploadedImages)) {
-            $data['images'] = $uploadedImages;
-            $data['image_path'] = $uploadedImages[0];
-        }
+            if (empty($pointNumber)) {
+                $count = $module->photographicInspections()->count();
+                $pointNumber = $measurement ? $measurement->point_number : str_pad($count + 1, 2, '0', STR_PAD_LEFT);
+            }
 
-        if ($measurement) {
-            $measurement->update($data);
-            $statusCode = 200;
-        } else {
-            $measurement = $module->photographicInspections()->create($data);
-            $statusCode = 201;
-        }
+            $data = [
+                'local_uuid' => $localUuid ?: ($measurement ? $measurement->local_uuid : null),
+                'point_number' => $measurement ? $measurement->point_number : $pointNumber,
+                'inspection_date' => $inspectionDate,
+                'inspection_time' => $inspectionTime,
+                'area' => $area,
+                'observation' => $observation,
+                'description' => $description,
+                'location' => $location,
+                'latitude' => $latitude !== null ? (float) $latitude : null,
+                'longitude' => $longitude !== null ? (float) $longitude : null,
+                'utm_zone' => $utmZone,
+                'utm_easting' => $utmEasting !== null ? (float) $utmEasting : null,
+                'utm_northing' => $utmNorthing !== null ? (float) $utmNorthing : null,
+                'gps_accuracy' => $gpsAccuracy !== null ? (float) $gpsAccuracy : null,
+                'registered_by' => $request->input('registered_by') ?? $request->input('created_by'),
+                'staff_id' => $request->input('staff_id'),
+            ];
 
-        $completedCount = $module->photographicInspections()->count();
-        $module->points_completed = $completedCount;
-        if ($module->points_total < $completedCount) {
-            $module->points_total = $completedCount;
-        }
-        $module->status = ($module->points_total > 0 && $completedCount >= $module->points_total) ? 'Completado' : 'En Progreso';
-        $module->status_theme = ($module->status === 'Completado') ? 'done' : 'in_progress';
-        $module->save();
+            if (!empty($uploadedImages)) {
+                $data['images'] = $uploadedImages;
+                $data['image_path'] = $uploadedImages[0];
+            }
 
-        $finalImages = is_array($measurement->images) ? $measurement->images : (json_decode($measurement->images, true) ?: []);
-        $finalUrls = array_values(array_filter(array_map(function ($p) {
-            if (!$p)
-                return null;
-            if (str_starts_with($p, 'http://') || str_starts_with($p, 'https://'))
-                return $p;
-            return asset($p);
-        }, $finalImages)));
+            if ($measurement) {
+                $measurement->update($data);
+                $statusCode = 200;
+            } else {
+                $measurement = $module->photographicInspections()->create($data);
+                $statusCode = 201;
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => "Punto de inspección fotográfica #{$measurement->point_number} guardado exitosamente.",
-            'id' => (string) $measurement->id,
-            'remote_id' => (string) $measurement->id,
-            'point_number' => $measurement->point_number,
-            'area' => $measurement->area,
-            'observation' => $measurement->observation,
-            'description' => $measurement->description,
-            'image_urls' => $finalUrls,
-            'points_completed' => $module->points_completed,
-        ], $statusCode);
+            $completedCount = $module->photographicInspections()->count();
+            $module->points_completed = $completedCount;
+            if ($module->points_total < $completedCount) {
+                $module->points_total = $completedCount;
+            }
+            $module->status = ($module->points_total > 0 && $completedCount >= $module->points_total) ? 'Completado' : 'En Progreso';
+            $module->status_theme = ($module->status === 'Completado') ? 'done' : 'in_progress';
+            $module->save();
+
+            $finalUrls = $this->formatStoredImageUrls($measurement->images);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Punto de inspección fotográfica #{$measurement->point_number} guardado exitosamente.",
+                'id' => (string) $measurement->id,
+                'remote_id' => (string) $measurement->id,
+                'local_uuid' => $measurement->local_uuid,
+                'point_number' => $measurement->point_number,
+                'area' => $measurement->area,
+                'observation' => $measurement->observation,
+                'description' => $measurement->description,
+                'images' => $finalUrls,
+                'image_urls' => $finalUrls,
+                'saved_images_count' => count($finalUrls),
+                'points_completed' => $module->points_completed,
+            ], $statusCode);
+        });
     }
 
     /**
@@ -6005,6 +6478,7 @@ class MobileApiController extends Controller
     public function storeParticlesMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'particles');
 
         $localUuid = $request->input('local_uuid');
         $id = $request->input('id') ?? $request->input('remote_id');
@@ -6210,6 +6684,7 @@ class MobileApiController extends Controller
             'local_uuid' => $measurement->local_uuid,
             'images' => $finalUrls,
             'image_urls' => $finalUrls,
+            'saved_images_count' => count($finalUrls),
             'points_completed' => $module->points_completed,
         ], $statusCode);
     }
@@ -6325,6 +6800,7 @@ class MobileApiController extends Controller
     public function storeAmbientParticlesMeasurement(Request $request, $moduleId)
     {
         $module = MeasurementModule::findOrFail($moduleId);
+        \App\Support\PhysicalRangeRules::validateMobileRequest($request, 'ambient_particles');
 
         $localUuid = $request->input('local_uuid');
         $id = $request->input('id') ?? $request->input('remote_id');
@@ -6601,6 +7077,7 @@ class MobileApiController extends Controller
             'local_uuid' => $measurement->local_uuid,
             'images' => $finalUrls,
             'image_urls' => $finalUrls,
+            'saved_images_count' => count($finalUrls),
             'points_completed' => $module->points_completed,
         ], $statusCode);
     }
@@ -6848,10 +7325,11 @@ class MobileApiController extends Controller
 
         $latitude = $validated['latitude'] ?? null;
         $longitude = $validated['longitude'] ?? null;
-        $utmZone = $validated['utm_zone'] ?? '19K';
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? null, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         $utmEasting = $validated['utm_easting'] ?? null;
         $utmNorthing = $validated['utm_northing'] ?? null;
 
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($utmZone, $latitude !== null ? (float) $latitude : null, $longitude !== null ? (float) $longitude : null);
         if (($latitude === null || $longitude === null) && !empty($utmEasting) && !empty($utmNorthing)) {
             $conv = $this->utmToLatLng($utmEasting, $utmNorthing, $utmZone ?: '19K');
             $latitude = $conv['lat'];
@@ -6951,7 +7429,9 @@ class MobileApiController extends Controller
             'point_number' => $measurement->point_number,
             'codigo' => $measurement->codigo,
             'local_uuid' => $measurement->local_uuid,
+            'images' => $formattedUrls,
             'image_urls' => $formattedUrls,
+            'saved_images_count' => count($formattedUrls),
             'points_completed' => $module->points_completed,
         ], $statusCode);
     }
@@ -7017,7 +7497,7 @@ class MobileApiController extends Controller
                     'location' => $m->location ? (is_array($m->location) ? $m->location : json_decode($m->location, true)) : null,
                     'latitude' => $m->latitude !== null ? (float) $m->latitude : null,
                     'longitude' => $m->longitude !== null ? (float) $m->longitude : null,
-                    'utm_zone' => $m->utm_zone ?? '19K',
+                    'utm_zone' => \App\Support\GeoUtmHelper::resolveZone($m->utm_zone, $m->latitude !== null ? (float) $m->latitude : null, $m->longitude !== null ? (float) $m->longitude : null),
                     'utm_easting' => $m->utm_easting !== null ? (float) $m->utm_easting : null,
                     'utm_northing' => $m->utm_northing !== null ? (float) $m->utm_northing : null,
                     'image_path' => $m->image_path ? asset($m->image_path) : null,
@@ -7227,7 +7707,7 @@ class MobileApiController extends Controller
 
         $lat = $validated['latitude'] ?? ($validated['gps_latitude'] ?? ($request->input('latitude') ?? ($request->input('gps_latitude') ?? null)));
         $lng = $validated['longitude'] ?? ($validated['gps_longitude'] ?? ($request->input('longitude') ?? ($request->input('gps_longitude') ?? null)));
-        $utmZone = $validated['utm_zone'] ?? ($validated['zone'] ?? ($request->input('utm_zone') ?? ($request->input('zone') ?? '19K')));
+        $utmZone = \App\Support\GeoUtmHelper::resolveZone($validated['utm_zone'] ?? ($validated['zone'] ?? ($request->input('utm_zone') ?? $request->input('zone'))), $lat !== null ? (float) $lat : null, $lng !== null ? (float) $lng : null);
         $utmEasting = $validated['utm_easting'] ?? ($validated['easting'] ?? ($request->input('utm_easting') ?? ($request->input('easting') ?? null)));
         $utmNorthing = $validated['utm_northing'] ?? ($validated['northing'] ?? ($request->input('utm_northing') ?? ($request->input('northing') ?? null)));
 
@@ -7295,6 +7775,7 @@ class MobileApiController extends Controller
             'local_uuid' => $measurement->local_uuid,
             'images' => $finalUrls,
             'image_urls' => $finalUrls,
+            'saved_images_count' => count($finalUrls),
             'points_completed' => $module->points_completed,
         ], $statusCode);
     }

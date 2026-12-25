@@ -133,8 +133,9 @@ class PhotoReportController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-3 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_datesFmt = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateFormatted = $_datesFmt['startDateFormatted'];
+        $endDateFormatted = $_datesFmt['endDateFormatted'];
 
         $equipment = $module->equipment;
         $equipmentName = $equipment ? $equipment->name : ($module->calibration_equipment ?: 'Equipo Certificado de Monitoreo');
@@ -452,29 +453,56 @@ class PhotoReportController extends Controller
             $tareas = is_array($item->tareas) ? implode(', ', array_slice($item->tareas, 0, 2)) : (string)($item->tareas ?? '');
             $details = $tareas ?: ($item->observaciones ?? '');
         } elseif (str_contains($key, 'reba')) {
-            $score = $item->puntuacion_final ?? ($item->score_final ?? 4);
-            $action = $item->nivel_accion ?? 'Medio';
-            $badgeLabel = "REBA: {$score} • {$action}";
-            $badgeColor = '#c2410c'; $badgeBg = '#ffedd5';
-            $details = $item->tarea_evaluada ?? '';
+            $score = (int) ($item->score_final ?? 0);
+            if ($score <= 0) {
+                $calc = \App\Http\Controllers\ErgonomiaRebaController::calculateRebaScore($item->toArray());
+                $score = (int) $calc['score_final'];
+                $risk = $calc['risk_level'];
+            } else {
+                $risk = $item->risk_level ?: match (true) {
+                    $score === 1 => 'Inapreciable',
+                    $score <= 3 => 'Bajo',
+                    $score <= 7 => 'Medio',
+                    $score <= 10 => 'Alto',
+                    default => 'Muy Alto',
+                };
+            }
+            $badgeLabel = "REBA: {$score} • {$risk}";
+            if ($score <= 1) { $badgeColor = '#047857'; $badgeBg = '#dcfce7'; }
+            elseif ($score <= 3) { $badgeColor = '#4d7c0f'; $badgeBg = '#ecfccb'; }
+            elseif ($score <= 7) { $badgeColor = '#b45309'; $badgeBg = '#fef3c7'; }
+            elseif ($score <= 10) { $badgeColor = '#c2410c'; $badgeBg = '#ffedd5'; }
+            else { $badgeColor = '#991b1b'; $badgeBg = '#fee2e2'; }
+            $tareas = is_array($item->tareas) ? implode(', ', array_slice($item->tareas, 0, 2)) : (string)($item->tareas ?? '');
+            $details = $tareas ?: ($item->observaciones ?? '');
         } elseif (str_contains($key, 'iluminac')) {
-            $lux = $item->measured_lux ?? ($item->lux ?? '—');
-            $status = $item->compliance_status ?? ($item->cumple ? 'Cumple' : 'No Cumple');
-            $badgeLabel = "{$lux} Lux • {$status}";
-            $badgeColor = strtolower($status) === 'cumple' ? '#166534' : '#991b1b';
-            $badgeBg = strtolower($status) === 'cumple' ? '#dcfce7' : '#fee2e2';
-            $details = 'Tipo de Tarea: ' . ($item->visual_task ?? 'General');
+            $title = $item->workstation ?: ($item->measurement_point ?: ($item->puesto_trabajo ?: 'Puesto Evaluado'));
+            $luxVal = $item->measured_lux !== null ? (float) $item->measured_lux : ($item->lux !== null ? (float) $item->lux : null);
+            $reqVal = $item->required_lux !== null ? (float) $item->required_lux : null;
+            $luxText = $luxVal !== null ? number_format($luxVal, 1) : '—';
+            $isCompliant = ($luxVal !== null && $reqVal !== null) ? ($luxVal >= $reqVal) : true;
+            $status = $isCompliant ? 'Cumple' : 'No Cumple';
+            $badgeLabel = "{$luxText} Lux • {$status}";
+            $badgeColor = $isCompliant ? '#166534' : '#991b1b';
+            $badgeBg = $isCompliant ? '#dcfce7' : '#fee2e2';
+            $details = 'Punto: ' . ($item->measurement_point ?: '—') . ($reqVal !== null ? ' • Req: ' . number_format($reqVal, 0) . ' Lux' : '');
         } elseif (str_contains($key, 'ventilac')) {
-            $flow = $item->air_flow ?? ($item->flujo_aire ?? '—');
-            $badgeLabel = "{$flow} m³/h • " . ($item->compliance_status ?? 'Conforme');
-            $badgeColor = '#0284c7'; $badgeBg = '#e0f2fe';
-            $details = 'Renovaciones: ' . ($item->air_renovations ?? '—') . ' ren/h';
+            $title = $item->local_trabajo ?: ($item->area ?: 'Local de Trabajo');
+            $flow = $item->caudal_m3h !== null ? number_format((float) $item->caudal_m3h, 2) : ($item->air_flow ?? '—');
+            $renov = $item->renovaciones_h !== null ? number_format((float) $item->renovaciones_h, 2) : ($item->air_renovations ?? '—');
+            $cumpleRaw = strtoupper(trim((string) ($item->cumple ?? 'SI')));
+            $isCompliant = ($cumpleRaw === 'SI' || $cumpleRaw === 'CUMPLE');
+            $badgeLabel = "{$flow} m³/h • " . ($item->cumple ?: 'SI');
+            $badgeColor = $isCompliant ? '#166534' : '#991b1b';
+            $badgeBg = $isCompliant ? '#dcfce7' : '#fee2e2';
+            $details = "Renovaciones: {$renov} ren/h";
         } elseif (str_contains($key, 'ruido') || str_contains($key, 'noise') || str_contains($key, 'dosimetr')) {
-            $dba = $item->laeq_measured ?? ($item->twa_measured ?? ($item->valor ?? '—'));
+            $title = $item->puesto_trabajo ?: ($item->maquinaria_equipo ?: ($item->actividad ?: ($item->point_name ?: $title)));
+            $dba = $item->leq_t_db ?? ($item->twa_db ?? ($item->leq_db ?? ($item->laeq_measured ?? ($item->twa_measured ?? ($item->valor ?? '—')))));
             $badgeLabel = "{$dba} dBA";
-            $badgeColor = (float)$dba > 85 ? '#991b1b' : '#166534';
-            $badgeBg = (float)$dba > 85 ? '#fee2e2' : '#dcfce7';
-            $details = 'Exposición: ' . ($item->tiempo_exposicion ?? '8 hrs');
+            $badgeColor = (is_numeric($dba) && (float) $dba > 85) ? '#991b1b' : '#166534';
+            $badgeBg = (is_numeric($dba) && (float) $dba > 85) ? '#fee2e2' : '#dcfce7';
+            $details = 'Exposición: ' . ($item->tiempo_expos_h ? "{$item->tiempo_expos_h} hrs" : ($item->tiempo_exposicion ?? '8 hrs'));
         } elseif (str_contains($key, 'vibrac')) {
             $awz = $item->awz_value ?? ($item->aceleracion ?? '—');
             $badgeLabel = "{$awz} m/s² • " . ($item->tipo_vibracion ?? 'Cuerpo Entero');

@@ -252,7 +252,7 @@ window.openViewMeasurementModal = function(item) {
     }
 
     // Georreferenciación
-    setVal('edit_utm_zone', item.utm_zone || '19K');
+    setVal('edit_utm_zone', item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : ''));
     setVal('edit_utm_easting', item.utm_easting || '');
     setVal('edit_utm_northing', item.utm_northing || '');
     setVal('edit_latitude', item.latitude || '');
@@ -260,7 +260,7 @@ window.openViewMeasurementModal = function(item) {
 
     const utmDisp = document.getElementById('edit_utm_display');
     if (utmDisp) {
-        utmDisp.textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || '19K'}`;
+        utmDisp.textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "—"}`;
     }
 
     // Archivo fotográfico (Slide continuo)
@@ -788,7 +788,7 @@ window.openSingleLocationModal = function(item) {
     modal.style.display = 'flex';
     document.getElementById('singleLocCode').textContent = item.codigo || '—';
     document.getElementById('singleLocArea').textContent = item.area || '—';
-    document.getElementById('singleLocUtm').textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || '19K'}`;
+    document.getElementById('singleLocUtm').textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "—"}`;
 
     setTimeout(() => {
         let lat = parseFloat(item.latitude);

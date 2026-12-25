@@ -429,8 +429,9 @@
                 <tbody>
                     @forelse($measurementsList as $m)
                         @php
-                            $isSi = ($m['cumple'] ?? '') === 'SI' || ($m['compliance_text'] ?? '') === 'SI' || !empty($m['is_compliant']);
-                            $cumpleText = $isSi ? 'SI' : 'NO';
+                            $cumpleRaw = trim((string)($m['cumple'] ?? ($m['compliance_text'] ?? '')));
+                            $isSi = strtoupper($cumpleRaw) === 'SI' || strtoupper($cumpleRaw) === 'CUMPLE' || (!empty($m['is_compliant']) && strcasecmp($cumpleRaw, 'Excede') !== 0 && strtoupper($cumpleRaw) !== 'NO');
+                            $cumpleText = $isSi ? 'SI' : (strcasecmp($cumpleRaw, 'Excede') === 0 ? 'Excede' : 'NO');
                         @endphp
                         <tr>
                             {{-- 1. N° --}}

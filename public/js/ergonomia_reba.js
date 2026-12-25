@@ -1025,28 +1025,22 @@ function openCreateRebaModal() {
     const fileInput = document.getElementById('create_images_input');
     if (fileInput) fileInput.value = '';
 
-    // Coordenadas por defecto
-    const defaultEasting = 591320.10;
-    const defaultNorthing = 8175310.40;
-    const defaultZone = '19K';
-
     const eInput = document.getElementById('create_utm_easting');
     const nInput = document.getElementById('create_utm_northing');
     const zInput = document.getElementById('create_utm_zone');
-    if (eInput) eInput.value = defaultEasting.toFixed(2);
-    if (nInput) nInput.value = defaultNorthing.toFixed(2);
-    if (zInput) zInput.value = defaultZone;
+    if (eInput) eInput.value = '';
+    if (nInput) nInput.value = '';
+    if (zInput) zInput.value = '';
 
-    const pos = utmToLatLng(defaultEasting, defaultNorthing, defaultZone);
-    const formatted = `E: ${defaultEasting.toFixed(2)}, N: ${defaultNorthing.toFixed(2)}, Z: ${defaultZone}`;
+    const pos = { lat: -16.5000, lng: -68.1500 };
     const disp = document.getElementById('create_utm_display');
-    if (disp) disp.textContent = formatted;
+    if (disp) disp.textContent = 'E: —, N: —, Z: —';
     const locInput = document.getElementById('create_location');
-    if (locInput) locInput.value = formatted;
+    if (locInput) locInput.value = '';
     const latInput = document.getElementById('create_latitude');
     const lngInput = document.getElementById('create_longitude');
-    if (latInput) latInput.value = pos.lat.toFixed(7);
-    if (lngInput) lngInput.value = pos.lng.toFixed(7);
+    if (latInput) latInput.value = '';
+    if (lngInput) lngInput.value = '';
 
     updateCreateLiveScore();
 
@@ -1261,7 +1255,7 @@ function openViewMeasurementModal(item) {
     if (item.utm_easting && item.utm_northing) {
         utmEasting = parseFloat(item.utm_easting);
         utmNorthing = parseFloat(item.utm_northing);
-        utmZone = item.utm_zone || '19K';
+        utmZone = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : '') || '';
         const pos = utmToLatLng(utmEasting, utmNorthing, utmZone);
         lat = pos.lat;
         lng = pos.lng;

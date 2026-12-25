@@ -12,7 +12,7 @@
         <div class="executive-hero-left">
             <div class="executive-health-kicker">
                 <span class="health-dot-pulse"></span>
-                <span id="heroHealthBadge">ESTADO AMBIENTAL ÓPTIMO: 98.6% CONFORMIDAD LMP (LEY 1333)</span>
+                <span id="heroHealthBadge">{{ $systemHealth['compliance_label'] }}</span>
             </div>
             <h1 id="heroMainTitle">
                 <span>Centro de Mando & Telemetría Ambiental</span>
@@ -45,7 +45,7 @@
                     <line x1="8" y1="2" x2="8" y2="6"/>
                     <line x1="3" y1="10" x2="21" y2="10"/>
                 </svg>
-                <span id="currentPeriodLabel">Mayo 2024 (Ciclo Activo)</span>
+                <span id="currentPeriodLabel">{{ $currentPeriodLabel }}</span>
             </button>
 
             <!-- 📑 Export Executive Report CTA -->
@@ -258,23 +258,29 @@
                         <circle cx="12" cy="8" r="6"/>
                         <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
                     </svg>
-                    <span>Equipos Patrón Certificados (18/18)</span>
+                    <span>Equipos Patrón ({{ $systemHealth['calibrated_instruments'] }}/{{ $systemHealth['total_instruments'] }})</span>
                 </h3>
-                <span class="status-pill-badge done" style="font-size: 11px;">100% Vigentes</span>
+                <span class="status-pill-badge {{ $systemHealth['vencidos'] > 0 ? 'alert' : ($systemHealth['calib_coverage_pct'] >= 80 ? 'done' : 'pending') }}" style="font-size: 11px;">
+                    {{ $systemHealth['calib_coverage_pct'] }}% Vigentes
+                </span>
             </div>
 
             <div class="equipment-readiness-stack">
-                @foreach($equipmentInventory as $eq)
+                @forelse($equipmentInventory as $eq)
                     <div class="equipment-readiness-row">
                         <div class="equipment-name-meta">
                             <div class="equipment-name-title">{{ $eq['name'] }}</div>
                             <div class="equipment-validity-text">{{ $eq['validity'] }}</div>
                         </div>
-                        <span class="status-pill-badge done" style="font-size: 11px;">
-                            {{ $eq['valid'] }}/{{ $eq['total'] }} Operativos
+                        <span class="status-pill-badge {{ $eq['theme'] }}" style="font-size: 11px;">
+                            {{ $eq['calibration_label'] }}
                         </span>
                     </div>
-                @endforeach
+                @empty
+                    <div style="text-align: center; color: #64748b; padding: 20px; font-size: 12.5px;">
+                        No hay equipos registrados en inventario.
+                    </div>
+                @endforelse
             </div>
         </div>
     </div>
@@ -286,7 +292,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b9df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>
                 </svg>
-                <span id="projectsTableHeading">Proyectos Industriales en Monitoreo (5)</span>
+                <span id="projectsTableHeading">Proyectos Industriales en Monitoreo ({{ count($projects) }})</span>
             </h3>
             
             <div class="table-search-and-action">
@@ -306,7 +312,7 @@
                 </div>
 
                 <a href="{{ route('projects.index') }}" class="filter-toggle-pill" style="text-decoration: none;">
-                    <span>Ver todos (36)</span>
+                    <span>Ver todos ({{ $totalProjects }})</span>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="5" y1="12" x2="19" y2="12"/>
                         <polyline points="12 5 19 12 12 19"/>
@@ -399,7 +405,7 @@
                             <td>
                                 <div class="admin-actions-cell">
                                     <!-- Ver Módulos del Proyecto -->
-                                    <button type="button" class="btn-admin-icon-action theme-cyan" onclick="window.location.href='{{ route('modules.index') }}'" title="Ver Módulos de Medición">
+                                    <button type="button" class="btn-admin-icon-action theme-cyan" onclick="window.location.href='{{ route('modules.index', ['project_id' => $project['id']]) }}'" title="Ver Módulos de Medición">
                                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                             <polygon points="12 2 2 7 12 12 22 7 12 2"/>
                                             <polyline points="2 17 12 22 22 17"/>
@@ -438,5 +444,10 @@
 @endsection
 
 @push('scripts')
+    <script>
+        window.DASHBOARD_PROFILES = @json($companyProfiles);
+        window.DASHBOARD_CHART_SERIES = @json($chartSeries);
+        window.DASHBOARD_PERIOD_LABEL = @json($currentPeriodLabel);
+    </script>
     @metricScript('dashboard')
 @endpush

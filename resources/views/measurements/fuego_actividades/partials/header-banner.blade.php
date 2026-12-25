@@ -44,7 +44,30 @@
             <span>Exportar</span>
         </button>
 
+        <!-- Botón Informe (Reporte técnico formal imprimible) -->
+        <a href="{{ route('modules.fire_activity.report', $module->id) }}" class="btn-secondary-subtle"
+            title="Ver informe técnico formal de Carga de Fuego por Actividad">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.3"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M3 9h18" />
+                <path d="M3 15h18" />
+                <path d="M9 3v18" />
+            </svg>
+            <span>Informe</span>
+        </a>
 
+
+                <!-- Botón Papelera (Registros eliminados recuperables) -->
+        <a href="{{ route('trash.index', ['module_id' => $module->id ?? null]) }}" class="btn-secondary-subtle"
+            title="Ver mediciones eliminadas en la Papelera de Reciclaje">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+            <span>Papelera</span>
+        </a>
         <button type="button" class="btn-primary-hero-action" onclick="openCreateMeasurementModal()">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                 stroke-linecap="round" stroke-linejoin="round">

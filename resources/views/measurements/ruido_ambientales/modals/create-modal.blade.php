@@ -69,7 +69,7 @@
                     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-bottom: 16px;">
                         <div class="form-field-group">
                             <label class="form-field-label">Zona y Banda</label>
-                            <input type="text" name="zona_banda" id="create_zona_banda" class="custom-form-input" value="19K">
+                            <input type="text" name="zona_banda" id="create_zona_banda" class="custom-form-input" value="">
                         </div>
                         <div class="form-field-group">
                             <label class="form-field-label">Fecha de Medición</label>

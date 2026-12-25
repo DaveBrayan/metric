@@ -91,4 +91,27 @@ class AuthController extends Controller
 
         return redirect()->route('login')->with('info', 'Has cerrado sesión correctamente.');
     }
+
+    /**
+     * Registra una solicitud verificada de restablecimiento de contraseña para el Administrador.
+     */
+    public function forgotPasswordRequest(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        $email = strtolower(trim($data['email']));
+        $user = User::where('email', $email)->first();
+
+        \Illuminate\Support\Facades\Log::info('Solicitud de restablecimiento de contraseña', [
+            'email' => $email,
+            'user_found' => (bool) $user,
+            'ip' => $request->ip(),
+        ]);
+
+        return back()
+            ->withInput(['email' => $email])
+            ->with('status', 'Solicitud registrada para ' . $email . '. Si la cuenta está activa, el administrador generará tu nueva clave de acceso.');
+    }
 }

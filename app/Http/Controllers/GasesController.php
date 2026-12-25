@@ -70,10 +70,11 @@ class GasesController extends Controller
         }
 
         // Fechas del módulo
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento de Gases';
 
@@ -261,7 +262,7 @@ class GasesController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -269,9 +270,6 @@ class GasesController extends Controller
             'workstation' => 'required|string|max:255',
             'measurement_point' => 'nullable|string|max:255',
             'activity_description' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'presion_atm' => 'nullable|numeric',
-            'vel_aire' => 'nullable|numeric',
             'selected_gases' => 'nullable',
             'gases_readings' => 'nullable',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
@@ -285,7 +283,7 @@ class GasesController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ]);
+        ], \App\Support\PhysicalRangeRules::gases()), \App\Support\PhysicalRangeRules::messages());
 
         // Procesar selected_gases y gases_readings
         $selectedGases = $this->parseJsonInput($request->input('selected_gases'));
@@ -388,7 +386,7 @@ class GasesController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = $module->gasMeasurements()->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -396,9 +394,6 @@ class GasesController extends Controller
             'workstation' => 'required|string|max:255',
             'measurement_point' => 'nullable|string|max:255',
             'activity_description' => 'nullable|string|max:255',
-            'temperatura' => 'nullable|numeric',
-            'presion_atm' => 'nullable|numeric',
-            'vel_aire' => 'nullable|numeric',
             'selected_gases' => 'nullable',
             'gases_readings' => 'nullable',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
@@ -412,7 +407,7 @@ class GasesController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ]);
+        ], \App\Support\PhysicalRangeRules::gases()), \App\Support\PhysicalRangeRules::messages());
 
         $selectedGases = $request->has('selected_gases') ? $this->parseJsonInput($request->input('selected_gases')) : $measurement->selected_gases;
         $gasesReadings = $request->has('gases_readings') ? $this->parseJsonInput($request->input('gases_readings')) : $measurement->gases_readings;
@@ -807,8 +802,9 @@ class GasesController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_datesFmt = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateFormatted = $_datesFmt['startDateFormatted'];
+        $endDateFormatted = $_datesFmt['endDateFormatted'];
         $monitoringType = $module->monitoring_type ?: 'Seguimiento de Gases';
 
         $equipment = $module->equipment;

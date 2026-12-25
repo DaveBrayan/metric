@@ -126,7 +126,7 @@
                                 </div>
                                 <div class="form-field-group">
                                     <label class="form-field-label" for="edit_elemento_ventilacion">Elemento</label>
-                                    <select name="elemento_ventilacion" id="edit_elemento_ventilacion" class="custom-form-select" disabled>
+                                    <select name="elemento_ventilacion" id="edit_elemento_ventilacion" class="custom-form-select" disabled onchange="toggleVentElementInputs('edit')">
                                         <option value="Ventana">Ventana</option>
                                         <option value="Puerta">Puerta</option>
                                         <option value="Rejas">Rejas</option>
@@ -286,8 +286,8 @@
                                 </div>
                                 <div class="form-field-group" style="max-width: 85px;">
                                     <label class="form-field-label" for="edit_utm_zone">Zona (Z)</label>
-                                    <input type="text" name="utm_zone" id="edit_utm_zone" class="custom-form-input" placeholder="20K"
-                                        value="20K" disabled oninput="syncUtmToMap('edit')">
+                                    <input type="text" name="utm_zone" id="edit_utm_zone" class="custom-form-input" placeholder="Auto (Ej: 20K)"
+                                        value="" disabled oninput="syncUtmToMap('edit')">
                                 </div>
                             </div>
                             <div class="utm-preview-pill">
@@ -297,7 +297,7 @@
                                     <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                                     <path d="M2 12h20" />
                                 </svg>
-                                <span id="edit_utm_display">E: —, N: —, Z: 20K</span>
+                                <span id="edit_utm_display">E: —, N: —, Z: —</span>
                             </div>
                             <input type="hidden" name="location" id="edit_location">
                             <input type="hidden" name="latitude" id="edit_latitude">

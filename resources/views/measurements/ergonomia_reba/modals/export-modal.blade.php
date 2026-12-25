@@ -3,7 +3,7 @@
      ========================================================================== -->
 <div class="modal-backdrop-custom" id="exportOptionsModal" role="dialog" aria-modal="true"
     aria-labelledby="exportModalTitle">
-    <div class="modal-dialog-illumination" style="max-width: 680px;">
+    <div class="modal-dialog-illumination" style="max-width: 480px;">
         <div class="modal-header-custom">
             <div style="display: flex; align-items: center; gap: 10px;">
                 <div
@@ -17,14 +17,14 @@
                 </div>
                 <div>
                     <h2 id="exportModalTitle" style="font-size: 17px; margin: 0;">Exportar Monitoreo de Ergonomía REBA</h2>
-                    <span style="font-size: 12px; color: #64748b; font-weight: 500;">Selecciona el formato de exportación para este estudio</span>
+                    <span style="font-size: 12px; color: #64748b; font-weight: 500;">Descarga la planilla técnica oficial en formato Excel para este estudio</span>
                 </div>
             </div>
             <button type="button" class="btn-close-modal" onclick="closeExportModal()" aria-label="Cerrar">✕</button>
         </div>
 
         <div class="modal-body-custom" style="padding: 22px 24px;">
-            <div class="export-options-grid">
+            <div class="export-options-grid" style="grid-template-columns: 1fr;">
                 <!-- Opción 1: Planilla Excel -->
                 <div class="export-option-card excel-theme" onclick="downloadRebaExcelPlanilla()">
                     <div>
@@ -54,36 +54,6 @@
                             <line x1="12" y1="15" x2="12" y2="3" />
                         </svg>
                         <span>Descargar Planilla (.xlsx)</span>
-                    </button>
-                </div>
-
-                <!-- Opción 2: Reporte Fotográfico -->
-                <div class="export-option-card" onclick="openPhotoReportModal()">
-                    <div>
-                        <div class="export-card-top">
-                            <div class="export-card-icon photo-icon">
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path
-                                        d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                                    <circle cx="12" cy="13" r="4" />
-                                </svg>
-                            </div>
-                            <div class="export-card-body">
-                                <span class="export-card-badge badge-photo">Catálogo Visual</span>
-                                <h3>Reporte Fotográfico</h3>
-                                <p>Diseña y exporta la cuadrícula de fotografías técnicas con evidencias posturales, ángulos articulares y nivel de riesgo REBA.</p>
-                            </div>
-                        </div>
-                    </div>
-                    <button type="button" class="export-card-btn photo-btn">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                            <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                            <circle cx="9" cy="9" r="2" />
-                            <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                        </svg>
-                        <span>Ver Reporte Fotográfico</span>
                     </button>
                 </div>
             </div>

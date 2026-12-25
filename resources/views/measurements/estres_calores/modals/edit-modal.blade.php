@@ -311,8 +311,8 @@
                                 </div>
                                 <div class="form-field-group" style="max-width: 80px;">
                                     <label class="form-field-label" for="edit_utm_zone">Zona</label>
-                                    <input type="text" id="edit_utm_zone" name="utm_zone" class="custom-form-input" placeholder="19K"
-                                        value="19K" disabled oninput="syncUtmToMap('edit')">
+                                    <input type="text" id="edit_utm_zone" name="utm_zone" class="custom-form-input" placeholder="Auto (Ej: 20K)"
+                                        value="" disabled oninput="syncUtmToMap('edit')">
                                 </div>
                             </div>
                             <input type="hidden" name="latitude" id="edit_latitude">

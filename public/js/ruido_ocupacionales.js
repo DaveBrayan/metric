@@ -255,10 +255,10 @@ window.captureCoordinatesGPS = function (prefix) {
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
 
-            // Convert LatLng to approximate UTM 19K
-            const utmX = Math.round(500000 + (lng + 69) * 111320);
-            const utmY = Math.round(10000000 + lat * 110574);
-            const zone = '19K';
+            const utmObj = (window.MetricGeo && window.MetricGeo.latLngToUtm(lat, lng)) || { easting: Math.round(500000 + (lng + 69) * 111320), northing: Math.round(10000000 + lat * 110574), zone: (window.MetricGeo ? window.MetricGeo.zoneFromLatLng(lat, lng) : '') };
+            const utmX = Math.round(utmObj.easting);
+            const utmY = Math.round(utmObj.northing);
+            const zone = utmObj.zone;
 
             const zbInput = document.getElementById(`${prefix}_zona_banda`);
             if (zbInput) zbInput.value = zone;
@@ -417,7 +417,7 @@ window.openViewMeasurementModal = function (item) {
     }
 
     // Georreferenciación UTM y Lat/Lng
-    setVal('edit_utm_zone', item.utm_zone || '19K');
+    setVal('edit_utm_zone', item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : ''));
     setVal('edit_utm_easting', item.utm_easting || '');
     setVal('edit_utm_northing', item.utm_northing || '');
     setVal('edit_latitude', item.latitude || '');
@@ -426,7 +426,7 @@ window.openViewMeasurementModal = function (item) {
 
     const utmDisp = document.getElementById('edit_utm_display');
     if (utmDisp) {
-        utmDisp.textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || '19K'}`;
+        utmDisp.textContent = `E: ${item.utm_easting || '—'}, N: ${item.utm_northing || '—'}, Z: ${item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "—"}`;
     }
 
     // Lecturas del Sonómetro (dBA)

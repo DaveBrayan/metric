@@ -134,9 +134,10 @@ class ProjectController extends Controller
             $equipmentImage = ($eq && $eq->image) ? asset($eq->image) : null;
             $equipmentId = $mod->equipment_id ?? ($eq ? $eq->id : null);
 
-            $ptsTotal = $mod->points_total ?: 1;
-            $ptsCompleted = $mod->points_completed ?: 0;
-            $ptsRatio = $ptsTotal > 0 ? round(($ptsCompleted / $ptsTotal) * 100) : 0;
+            $ptsTotal = (int) ($mod->points_total ?? 0);
+            $ptsCompleted = (int) ($mod->points_completed ?? 0);
+            $ptsRawRatio = $ptsTotal > 0 ? round(($ptsCompleted / $ptsTotal) * 100) : 0;
+            $ptsRatio = min(100, $ptsRawRatio);
 
             return [
                 'id' => $mod->id,
@@ -164,6 +165,8 @@ class ProjectController extends Controller
                 'points_total' => $ptsTotal,
                 'points_completed' => $ptsCompleted,
                 'points_ratio' => $ptsRatio,
+                'points_raw_ratio' => $ptsRawRatio,
+                'points_exceeded' => ($ptsTotal > 0 && $ptsCompleted > $ptsTotal),
                 'points_fraction' => "{$ptsCompleted}/{$ptsTotal}",
                 'points_text' => "{$ptsTotal} Puntos",
             ];
@@ -187,7 +190,15 @@ class ProjectController extends Controller
             $projectsList = Project::orderBy('name')->get();
         }
 
-        $equipmentList = Equipment::orderBy('name')->get();
+        $equipmentList = Equipment::with('calibrations')->orderBy('name')->get()->map(function ($eq) {
+            $cal = $eq->evaluateCalibration();
+            $eq->calibration_status = $cal['status'];
+            $eq->calibration_label = $cal['label'];
+            $eq->next_recalibration_formatted = $cal['next_date_formatted'];
+            $eq->is_blocked = $eq->isBlockedStatus();
+            $eq->compatible_keys = $eq->compatibleModuleKeys();
+            return $eq;
+        });
 
         return view('projects.modules', compact('userName', 'userRole', 'modulesData', 'selectedModule', 'staffList', 'equipmentList', 'projectsList', 'activeProject', 'selectedProjectId'));
     }
@@ -343,10 +354,11 @@ class ProjectController extends Controller
             'ergonomia_rosa' => 'Ergonomía ROSA',
             'rosa' => 'Ergonomía ROSA',
             'opacidad' => 'Opacidad',
-            'fuego_actividad' => 'Carga de Fuego por Actividad',
-            'carga_fuego_actividad' => 'Carga de Fuego por Actividad',
-            'fuego_peso' => 'Carga de Fuego por Peso',
-            'carga_fuego_peso' => 'Carga de Fuego por Peso',
+            'carga_fuego' => 'Carga de Fuego',
+            'fuego_actividad' => 'Carga de Fuego',
+            'carga_fuego_actividad' => 'Carga de Fuego',
+            'fuego_peso' => 'Carga de Fuego',
+            'carga_fuego_peso' => 'Carga de Fuego',
             'inspeccion_fotografica' => 'Inspección Fotográfica',
             'fotografica' => 'Inspección Fotográfica',
         ];
@@ -375,17 +387,42 @@ class ProjectController extends Controller
         }
         $primaryStaffId = !empty($staffIds) ? $staffIds[0] : null;
 
-        // Procesar equipo de medición
+        // Procesar equipo de medición y validar estado operativo
         $equipmentId = !empty($validated['equipment_id']) ? intval($validated['equipment_id']) : null;
         $calibrationEquipment = $validated['calibration_equipment'] ?? null;
+        $equipmentWarning = null;
         if ($equipmentId) {
-            $eq = Equipment::find($equipmentId);
+            $eq = Equipment::with('calibrations')->find($equipmentId);
             if ($eq) {
+                if ($eq->isBlockedStatus()) {
+                    return back()->withInput()->withErrors([
+                        'equipment_id' => "El equipo '{$eq->name}' se encuentra '{$eq->status}' y no puede asignarse a un monitoreo.",
+                    ]);
+                }
+                $cal = $eq->evaluateCalibration();
+                if (in_array($cal['status'], ['sin_calibrar', 'vencido'])) {
+                    $equipmentWarning = "Advertencia: El equipo '{$eq->name}' tiene estado de calibración '{$cal['label']}'.";
+                }
                 $calibrationEquipment = $eq->name . ($eq->model ? " ({$eq->model})" : '') . ($eq->serial_number ? " - S/N: {$eq->serial_number}" : '');
             }
         }
         if (empty($calibrationEquipment)) {
             $calibrationEquipment = 'Equipo Estándar de Medición';
+        }
+
+        // Verificar duplicado en mismo proyecto (TAREA-11): exigir confirmación o etiqueta diferenciadora en descripción
+        $existingSameKey = MeasurementModule::where('project_id', $projectId)
+            ->where('key', $validated['key'])
+            ->exists();
+        if ($existingSameKey && !$request->boolean('confirm_duplicate')) {
+            return back()->withInput()->withErrors([
+                'key' => "Ya existe un módulo de tipo '{$moduleName}' en este proyecto. Activa la confirmación de módulo adicional e indica el área diferenciadora en la descripción.",
+            ]);
+        }
+        if ($existingSameKey && empty(trim((string) ($validated['description'] ?? '')))) {
+            return back()->withInput()->withErrors([
+                'description' => "Para crear un módulo adicional de '{$moduleName}' en el mismo proyecto, especifica el área o sector diferenciador en la descripción.",
+            ]);
         }
 
         $module = new MeasurementModule();
@@ -399,11 +436,20 @@ class ProjectController extends Controller
         $module->calibration_equipment = $calibrationEquipment;
         $module->points_total = $validated['points_total'] ?? 1;
         $module->points_completed = 0;
+        $projectObj = Project::find($projectId);
+        $defaultDate = ($projectObj && $projectObj->start_date) ? $projectObj->start_date : now()->toDateString();
+        $module->start_date = $defaultDate;
+        $module->end_date = $defaultDate;
         $module->status = 'En Progreso';
         $module->status_theme = 'in_progress';
         $module->save();
 
-        return redirect()->route('modules.index')->with('success', "Módulo '{$module->name}' registrado exitosamente.");
+        $msg = "Módulo '{$module->name}' registrado exitosamente.";
+        if ($equipmentWarning) {
+            $msg .= " ({$equipmentWarning})";
+        }
+
+        return redirect()->route('modules.index')->with('success', $msg);
     }
 
     /**
@@ -446,10 +492,11 @@ class ProjectController extends Controller
             'ergonomia_rosa' => 'Ergonomía ROSA',
             'rosa' => 'Ergonomía ROSA',
             'opacidad' => 'Opacidad',
-            'fuego_actividad' => 'Carga de Fuego por Actividad',
-            'carga_fuego_actividad' => 'Carga de Fuego por Actividad',
-            'fuego_peso' => 'Carga de Fuego por Peso',
-            'carga_fuego_peso' => 'Carga de Fuego por Peso',
+            'carga_fuego' => 'Carga de Fuego',
+            'fuego_actividad' => 'Carga de Fuego',
+            'carga_fuego_actividad' => 'Carga de Fuego',
+            'fuego_peso' => 'Carga de Fuego',
+            'carga_fuego_peso' => 'Carga de Fuego',
             'inspeccion_fotografica' => 'Inspección Fotográfica',
             'fotografica' => 'Inspección Fotográfica',
         ];
@@ -466,12 +513,22 @@ class ProjectController extends Controller
         }
         $primaryStaffId = !empty($staffIds) ? $staffIds[0] : null;
 
-        // Procesar equipo de medición
+        // Procesar equipo de medición y validar estado operativo
         $equipmentId = !empty($validated['equipment_id']) ? intval($validated['equipment_id']) : null;
         $calibrationEquipment = $validated['calibration_equipment'] ?? $module->calibration_equipment;
+        $equipmentWarning = null;
         if ($equipmentId) {
-            $eq = Equipment::find($equipmentId);
+            $eq = Equipment::with('calibrations')->find($equipmentId);
             if ($eq) {
+                if ($eq->isBlockedStatus() && (int) $module->equipment_id !== $eq->id) {
+                    return back()->withInput()->withErrors([
+                        'equipment_id' => "El equipo '{$eq->name}' se encuentra '{$eq->status}' y no puede asignarse a un monitoreo.",
+                    ]);
+                }
+                $cal = $eq->evaluateCalibration();
+                if (in_array($cal['status'], ['sin_calibrar', 'vencido'])) {
+                    $equipmentWarning = "Advertencia: El equipo '{$eq->name}' tiene estado de calibración '{$cal['label']}'.";
+                }
                 $calibrationEquipment = $eq->name . ($eq->model ? " ({$eq->model})" : '') . ($eq->serial_number ? " - S/N: {$eq->serial_number}" : '');
             }
         }
@@ -489,7 +546,11 @@ class ProjectController extends Controller
         $module->points_total = $validated['points_total'];
         $module->save();
 
-        return redirect()->route('modules.index')->with('success', "Módulo '{$module->name}' actualizado exitosamente.");
+        $msg = "Módulo '{$module->name}' actualizado exitosamente.";
+        if (!empty($equipmentWarning)) {
+            $msg .= " ({$equipmentWarning})";
+        }
+        return redirect()->route('modules.index')->with('success', $msg);
     }
 
     /**
@@ -598,6 +659,13 @@ class ProjectController extends Controller
                 'bg' => '#f0f9ff',
                 'border' => '#bae6fd',
                 'icon' => 'cloud-snow',
+            ],
+            'carga_fuego' => [
+                'name' => 'Carga de Fuego',
+                'color' => '#ea580c',
+                'bg' => '#fff7ed',
+                'border' => '#fed7aa',
+                'icon' => 'flame',
             ],
             'carga_fuego_actividad' => [
                 'name' => 'Carga de Fuego (Actividad)',
@@ -877,28 +945,23 @@ class ProjectController extends Controller
                     });
                     break;
 
+                case 'carga_fuego':
                 case 'carga_fuego_actividad':
                 case 'fuego_actividad':
-                    $q = $mod->fireActivityMeasurements()->with('staff');
-                    if ($since) $q->where('created_at', '>', $since);
-                    $items = $q->get()->map(function ($m) use ($key, $mod, $modColor) {
-                        $summary = $m->densidad_carga !== null ? "{$m->densidad_carga} MJ/m²" : 'Carga Fuego';
-                        return $this->formatLivePoint(
-                            $m, $key, $mod, $modColor,
-                            $summary, $m->actividad ?: 'Actividad Industrial', $m->nivel_riesgo ?: 'Evaluado', null
-                        );
-                    });
-                    break;
-
                 case 'carga_fuego_peso':
                 case 'fuego_peso':
-                    $q = $mod->fireWeightMeasurements()->with('staff');
-                    if ($since) $q->where('created_at', '>', $since);
-                    $items = $q->get()->map(function ($m) use ($key, $mod, $modColor) {
-                        $summary = $m->densidad_carga_mj_m2 !== null ? "{$m->densidad_carga_mj_m2} MJ/m²" : 'Carga Peso';
+                    $qW = $mod->fireWeightMeasurements()->with('staff');
+                    $qA = $mod->fireActivityMeasurements()->with('staff');
+                    if ($since) {
+                        $qW->where('created_at', '>', $since);
+                        $qA->where('created_at', '>', $since);
+                    }
+                    $items = $qW->get()->concat($qA->get())->map(function ($m) use ($key, $mod, $modColor) {
+                        $mj = $m->qs_mj_m2 ?? null;
+                        $summary = $mj !== null ? "{$mj} MJ/m²" : 'Carga de Fuego';
                         return $this->formatLivePoint(
                             $m, $key, $mod, $modColor,
-                            $summary, $m->materiales ?: 'Inventario', 'Calculado', null
+                            $summary, $m->sector_name ?: 'Área', $m->risk_level ?: 'Evaluado', null
                         );
                     });
                     break;

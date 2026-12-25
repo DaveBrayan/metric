@@ -6,7 +6,7 @@
                     Exportar Informe de Ruido Ambiental
                 </h2>
                 <p style="font-size: 12.5px; color: #64748b; margin: 0;">
-                    Generación de planillas oficiales en Excel y catálogo fotográfico
+                    Descarga de planilla técnica oficial en Excel
                 </p>
             </div>
             <button type="button" class="btn-close-modal" onclick="closeExportModal()" aria-label="Cerrar">✕</button>
@@ -31,24 +31,6 @@
                     </div>
                     <button type="button" class="btn-primary-hero-action" onclick="exportRuidoAmbientalExcel()" style="padding: 8px 16px; font-size: 12.5px; white-space: nowrap;">
                         Descargar (.xlsx)
-                    </button>
-                </div>
-
-                <!-- Opción 2: Catálogo Fotográfico -->
-                <div style="border: 1.5px solid #e2e8f0; border-radius: 14px; padding: 16px; display: flex; align-items: center; justify-content: space-between; gap: 14px; transition: all 0.2s ease;">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <div style="width: 44px; height: 44px; border-radius: 10px; background: #f0f9ff; color: #0284c7; display: grid; place-items: center; flex-shrink: 0;">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                <rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
-                            </svg>
-                        </div>
-                        <div>
-                            <div style="font-weight: 800; font-size: 14px; color: var(--ink);">Catálogo Fotográfico de Campo</div>
-                            <div style="font-size: 12px; color: #64748b;">Panel de imágenes, linderos y sonómetros registrados en alta resolución.</div>
-                        </div>
-                    </div>
-                    <button type="button" class="btn-secondary-subtle" onclick="openPhotoReportModal(); closeExportModal();" style="padding: 8px 16px; font-size: 12.5px; white-space: nowrap;">
-                        Ver Catálogo
                     </button>
                 </div>
             </div>

@@ -1031,17 +1031,10 @@ table#modulesMasterTable td {
                             </div>
                             <svg class="option-check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                         </div>
-                        <div class="dropdown-option-item" data-value="carga_fuego_actividad" onclick="selectCustomModuleFilter('carga_fuego_actividad', 'Carga de Fuego por Actividad')">
+                        <div class="dropdown-option-item" data-value="carga_fuego" onclick="selectCustomModuleFilter('carga_fuego', 'Carga de Fuego')">
                             <div class="option-item-left">
-                                <span class="option-item-dot" style="background: #0284c7;"></span>
-                                <span>Carga de Fuego por Actividad</span>
-                            </div>
-                            <svg class="option-check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                        </div>
-                        <div class="dropdown-option-item" data-value="carga_fuego_peso" onclick="selectCustomModuleFilter('carga_fuego_peso', 'Carga de Fuego por Peso')">
-                            <div class="option-item-left">
-                                <span class="option-item-dot" style="background: #0284c7;"></span>
-                                <span>Carga de Fuego por Peso</span>
+                                <span class="option-item-dot" style="background: #ea580c;"></span>
+                                <span>Carga de Fuego</span>
                             </div>
                             <svg class="option-check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                         </div>
@@ -1184,10 +1177,16 @@ table#modulesMasterTable td {
                 </thead>
                 <tbody id="modulesTableBody">
                     @forelse($modulesData as $item)
+                        @php
+                            $staffSearchNames = !empty($item['staff_members'])
+                                ? implode(' ', array_column($item['staff_members'], 'name'))
+                                : ($item['staff_name'] ?? '');
+                            $rawSearch = $item['module_name'] . ' ' . $item['module_key'] . ' ' . $item['project_name'] . ' ' . ($item['project_code'] ?? '') . ' ' . ($item['project_company'] ?? '') . ' ' . $item['description'] . ' ' . $staffSearchNames . ' ' . $item['equipment'];
+                        @endphp
                         <tr class="module-data-row" 
                             data-module-type="{{ $item['module_key'] }}"
                             data-project-id="{{ $item['project_id'] }}"
-                            data-search="{{ strtolower($item['module_name'] . ' ' . $item['project_name'] . ' ' . $item['description'] . ' ' . $item['staff_name'] . ' ' . $item['equipment']) }}">
+                            data-search="{{ mb_strtolower($rawSearch) }}">
                             
                             <!-- 1. # -->
                             <td style="font-family: 'Outfit', sans-serif; font-weight: 800; color: #94a3b8; font-size: 14px; text-align: center;">
@@ -1252,15 +1251,8 @@ table#modulesMasterTable td {
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                                         </div>
                                     </a>
-                                @elseif($item['module_key'] === 'carga_fuego_actividad' || $item['module_key'] === 'fuego_actividad')
-                                    <a href="{{ route('modules.fire_activity', $item['id']) }}" style="text-decoration: none; display: block;" title="Ingresar a Carga de Fuego por Actividad">
-                                        <div style="font-weight: 800; color: #0284c7; font-size: 13.5px; margin-bottom: 4px; display: inline-flex; align-items: center; gap: 6px;">
-                                            <span>{{ $item['module_name'] }}</span>
-                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                                        </div>
-                                    </a>
-                                @elseif($item['module_key'] === 'carga_fuego_peso' || $item['module_key'] === 'fuego_peso')
-                                    <a href="{{ route('modules.fire_weight', $item['id']) }}" style="text-decoration: none; display: block;" title="Ingresar a Carga de Fuego por Peso">
+                                @elseif(in_array($item['module_key'], ['carga_fuego', 'carga_fuego_actividad', 'fuego_actividad', 'carga_fuego_peso', 'fuego_peso']))
+                                    <a href="{{ route('modules.fire_load', $item['id']) }}" style="text-decoration: none; display: block;" title="Ingresar a Carga de Fuego Unificada">
                                         <div style="font-weight: 800; color: #0284c7; font-size: 13.5px; margin-bottom: 4px; display: inline-flex; align-items: center; gap: 6px;">
                                             <span>{{ $item['module_name'] }}</span>
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
@@ -1401,8 +1393,8 @@ table#modulesMasterTable td {
                                         <span class="points-fraction-text">
                                             {{ $item['points_fraction'] }} Puntos
                                         </span>
-                                        <span class="points-ratio-badge {{ $item['points_ratio'] >= 100 ? 'done' : ($item['points_ratio'] > 0 ? 'active' : 'pending') }}">
-                                            {{ $item['points_ratio'] }}%
+                                        <span class="points-ratio-badge {{ $item['points_ratio'] >= 100 ? 'done' : ($item['points_ratio'] > 0 ? 'active' : 'pending') }}" title="{{ !empty($item['points_exceeded']) ? 'Supera los puntos programados (' . ($item['points_raw_ratio'] ?? 100) . '%)' : 'Avance porcentual' }}">
+                                            {{ $item['points_ratio'] }}%{{ !empty($item['points_exceeded']) ? ' (+)' : '' }}
                                         </span>
                                     </div>
                                     <div class="points-progress-track">
@@ -1496,22 +1488,11 @@ table#modulesMasterTable td {
                                                 <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>
                                             </svg>
                                         </button>
-                                    @elseif($item['module_key'] === 'carga_fuego_actividad' || $item['module_key'] === 'fuego_actividad')
-                                        <!-- Ver Mediciones de Carga de Fuego por Actividad -->
-                                        <button type="button" class="btn-admin-icon-action theme-cyan" onclick="window.location.href='{{ route('modules.fire_activity', $item['id']) }}'" title="Carga de Fuego por Actividad (Ver Sectores)" aria-label="Ver Sectores de Carga de Fuego">
+                                    @elseif(in_array($item['module_key'], ['carga_fuego', 'carga_fuego_actividad', 'fuego_actividad', 'carga_fuego_peso', 'fuego_peso']))
+                                        <!-- Ver Áreas de Carga de Fuego Unificada -->
+                                        <button type="button" class="btn-admin-icon-action theme-cyan" onclick="window.location.href='{{ route('modules.fire_load', $item['id']) }}'" title="Carga de Fuego Unificada (Ver Áreas)" aria-label="Ver Áreas de Carga de Fuego">
                                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 3.5z"/>
-                                            </svg>
-                                        </button>
-                                    @elseif($item['module_key'] === 'carga_fuego_peso' || $item['module_key'] === 'fuego_peso')
-                                        <!-- Ver Mediciones de Carga de Fuego por Peso -->
-                                        <button type="button" class="btn-admin-icon-action theme-cyan" onclick="window.location.href='{{ route('modules.fire_weight', $item['id']) }}'" title="Carga de Fuego por Peso (Ver Sectores)" aria-label="Ver Sectores de Carga de Fuego por Peso">
-                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-                                                <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/>
-                                                <path d="M7 21h10"/>
-                                                <path d="M12 3v18"/>
-                                                <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>
                                             </svg>
                                         </button>
                                     @elseif($item['module_key'] === 'ergonomia_reba' || $item['module_key'] === 'ergonomia')
@@ -1670,13 +1651,12 @@ table#modulesMasterTable td {
                                 <label class="form-field-label" for="create_module_key">
                                     Tipo de Módulo <span class="req">*</span>
                                 </label>
-                                <select name="key" id="create_module_key" class="custom-form-select" required>
+                                <select name="key" id="create_module_key" class="custom-form-select" required onchange="onCreateModuleIdentityChange()">
                                     <option value="">-- Seleccionar Tipo de Módulo --</option>
                                     <option value="dosimetria">Dosimetría</option>
                                     <option value="ergonomia_reba">Ergonomía REBA</option>
                                     <option value="ergonomia_rosa">Ergonomía ROSA</option>
-                                    <option value="carga_fuego_actividad">Carga de Fuego por Actividad</option>
-                                    <option value="carga_fuego_peso">Carga de Fuego por Peso</option>
+                                    <option value="carga_fuego">Carga de Fuego (Unificada)</option>
                                     <option value="estres_calor">Estrés Térmico (Calor)</option>
                                     <option value="estres_frio">Estrés Térmico (Frío)</option>
                                     <option value="gases">Gases</option>
@@ -1691,6 +1671,13 @@ table#modulesMasterTable td {
                                     <option value="vibracion">Vibración</option>
                                     <option value="contaminantes_quimicos">Contaminantes Químicos</option>
                                 </select>
+                                <div id="create_duplicate_module_warning" style="display: none; margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 12px;">
+                                    <div style="font-weight: 700; margin-bottom: 4px;">Ya existe un módulo de este tipo en el proyecto seleccionado.</div>
+                                    <label style="display: flex; align-items: flex-start; gap: 6px; cursor: pointer; font-weight: 600;">
+                                        <input type="checkbox" name="confirm_duplicate" id="create_confirm_duplicate" value="1" style="margin-top: 2px;">
+                                        <span>Confirmar creación de módulo adicional (especifica el área o sector en la descripción).</span>
+                                    </label>
+                                </div>
                             </div>
 
                             <!-- 2. DESCRIPCIÓN -->
@@ -1747,7 +1734,7 @@ table#modulesMasterTable td {
                                 </div>
                             </div>
 
-                            <!-- 4. TOTAL DE PUNTOS DE MUESTREO (DEFECTO: 1) -->
+                            <!-- 4. TOTAL DE PUNTOS DE MUESTREO -->
                             <div class="form-field-group" style="margin-bottom: 0;">
                                 <label class="form-field-label" for="create_points_total">
                                     Total de Puntos de Muestreo <span class="req">*</span>
@@ -1757,9 +1744,9 @@ table#modulesMasterTable td {
                                     name="points_total" 
                                     id="create_points_total" 
                                     class="custom-form-input" 
-                                    value="1" 
+                                    value="" 
                                     min="1" 
-                                    placeholder="1" 
+                                    placeholder="Ej. 10" 
                                     required
                                 >
                             </div>
@@ -1767,11 +1754,17 @@ table#modulesMasterTable td {
 
                         <!-- COLUMNA 2 (DERECHA: EQUIPOS DE MEDICIÓN EN FORMA DE CARDS) -->
                         <div class="modal-col-right">
-                            <div class="eq-header-row">
+                            <div class="eq-header-row" style="flex-wrap: wrap; gap: 6px;">
                                 <label class="form-field-label" style="margin-bottom: 0;">
                                     Equipos de Medición <span class="req">*</span>
                                 </label>
-                                <span class="badge-count-pill">{{ count($equipmentList) }} equipos</span>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #475569; font-weight: 600; cursor: pointer;">
+                                        <input type="checkbox" id="create_show_all_eq" onchange="applyEquipmentFilter('create')">
+                                        <span>Mostrar todos</span>
+                                    </label>
+                                    <span class="badge-count-pill" id="create_eq_count_pill">{{ count($equipmentList) }} equipos</span>
+                                </div>
                             </div>
 
                             <!-- Buscador rápido de equipos -->
@@ -1781,9 +1774,10 @@ table#modulesMasterTable td {
                                 </svg>
                                 <input 
                                     type="text" 
+                                    id="create_eq_search_input"
                                     class="eq-search-input" 
                                     placeholder="Buscar equipo por nombre, modelo o serie..." 
-                                    onkeyup="filterEquipmentCards(this, 'create_eq_cards_container')"
+                                    onkeyup="applyEquipmentFilter('create')"
                                 >
                             </div>
 
@@ -1793,12 +1787,29 @@ table#modulesMasterTable td {
                                     @php
                                         $eqCalibrationText = $eq->name . ($eq->model ? ' (' . $eq->model . ')' : '') . ($eq->serial_number ? ' - S/N: ' . $eq->serial_number : '');
                                         $hasImg = !empty($eq->image) && file_exists(public_path($eq->image));
+                                        $isBlocked = !empty($eq->is_blocked);
+                                        $calStatus = $eq->calibration_status ?? 'sin_calibrar';
+                                        $calLabel = $eq->calibration_label ?? 'Sin calibrar';
+                                        $calColor = match($calStatus) {
+                                            'vigente' => 'background:#dcfce7;color:#166534;',
+                                            'por_vencer' => 'background:#fef3c7;color:#92400e;',
+                                            'vencido' => 'background:#fee2e2;color:#991b1b;',
+                                            default => 'background:#f1f5f9;color:#475569;',
+                                        };
+                                        $opStatus = $eq->status ?? 'Operativo';
+                                        $opColor = $isBlocked ? 'background:#fee2e2;color:#991b1b;' : 'background:#ecfdf5;color:#047857;';
                                     @endphp
                                     <div 
-                                        class="equipment-item-card" 
+                                        class="equipment-item-card {{ $isBlocked ? 'eq-card-blocked' : '' }}" 
                                         data-eq-id="{{ $eq->id }}"
                                         data-eq-text="{{ $eqCalibrationText }}"
-                                        data-search="{{ strtolower($eq->name . ' ' . $eq->model . ' ' . $eq->serial_number) }}"
+                                        data-compatible="{{ implode(',', $eq->compatible_keys ?? ['*']) }}"
+                                        data-status="{{ $opStatus }}"
+                                        data-blocked="{{ $isBlocked ? '1' : '0' }}"
+                                        data-cal-status="{{ $calStatus }}"
+                                        data-cal-label="{{ $calLabel }}"
+                                        data-search="{{ strtolower($eq->name . ' ' . $eq->brand . ' ' . $eq->model . ' ' . $eq->serial_number) }}"
+                                        style="{{ $isBlocked ? 'opacity:0.55;cursor:not-allowed;' : '' }}"
                                         onclick="selectEquipmentCard(this, '{{ $eq->id }}', '{{ addslashes($eqCalibrationText) }}', 'create')"
                                     >
                                         <div class="eq-card-img-box">
@@ -1812,13 +1823,15 @@ table#modulesMasterTable td {
                                         </div>
                                         <div class="eq-card-info">
                                             <div class="eq-card-name">{{ $eq->name }}</div>
-                                            <div class="eq-card-meta">
+                                            <div class="eq-card-meta" style="flex-wrap: wrap; gap: 4px;">
                                                 @if(!empty($eq->model))
                                                     <span>Mod: {{ $eq->model }}</span>
                                                 @endif
                                                 @if(!empty($eq->serial_number))
                                                     <span class="eq-card-sn-badge">S/N: {{ $eq->serial_number }}</span>
                                                 @endif
+                                                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;{{ $opColor }}">{{ $opStatus }}</span>
+                                                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;{{ $calColor }}">Calib: {{ $calLabel }}</span>
                                             </div>
                                         </div>
                                         <div class="eq-card-radio-indicator">
@@ -1830,11 +1843,12 @@ table#modulesMasterTable td {
                                 @endforeach
                             </div>
 
-                            <!-- Hidden inputs para enviar el equipo seleccionado -->
+                            <!-- Alerta de calibración pendiente/vencida y validación -->
+                            <div id="create_eq_calib_warning" style="display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 11.5px; font-weight: 600;"></div>
                             <input type="hidden" name="equipment_id" id="create_equipment_id" required>
                             <input type="hidden" name="calibration_equipment" id="create_calibration_equipment" required>
                             <div id="create_eq_validation_msg" style="display: none; color: #ef4444; font-size: 11.5px; font-weight: 600; padding: 4px 6px;">
-                                Por favor selecciona un equipo de medición.
+                                Por favor selecciona un equipo de medición operativo.
                             </div>
                         </div>
                     </div>
@@ -1889,12 +1903,13 @@ table#modulesMasterTable td {
                                 <label class="form-field-label" for="edit_module_key">
                                     Tipo de Módulo <span class="req">*</span>
                                 </label>
-                                <select name="key" id="edit_module_key" class="custom-form-select" required>
+                                <select name="key" id="edit_module_key" class="custom-form-select" required onchange="applyEquipmentFilter('edit')">
                                     <option value="dosimetria">Dosimetría</option>
                                     <option value="ergonomia_reba">Ergonomía REBA</option>
                                     <option value="ergonomia_rosa">Ergonomía ROSA</option>
-                                    <option value="carga_fuego_actividad">Carga de Fuego por Actividad</option>
-                                    <option value="carga_fuego_peso">Carga de Fuego por Peso</option>
+                                    <option value="carga_fuego">Carga de Fuego (Unificada)</option>
+                                    <option value="carga_fuego_actividad">Carga de Fuego (Actividad legacy)</option>
+                                    <option value="carga_fuego_peso">Carga de Fuego (Peso legacy)</option>
                                     <option value="estres_calor">Estrés Térmico (Calor)</option>
                                     <option value="estres_frio">Estrés Térmico (Frío)</option>
                                     <option value="gases">Gases</option>
@@ -1983,11 +1998,17 @@ table#modulesMasterTable td {
 
                         <!-- COLUMNA 2 (DERECHA: EQUIPOS DE MEDICIÓN EN FORMA DE CARDS) -->
                         <div class="modal-col-right">
-                            <div class="eq-header-row">
+                            <div class="eq-header-row" style="flex-wrap: wrap; gap: 6px;">
                                 <label class="form-field-label" style="margin-bottom: 0;">
                                     Equipos de Medición <span class="req">*</span>
                                 </label>
-                                <span class="badge-count-pill">{{ count($equipmentList) }} equipos</span>
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #475569; font-weight: 600; cursor: pointer;">
+                                        <input type="checkbox" id="edit_show_all_eq" onchange="applyEquipmentFilter('edit')">
+                                        <span>Mostrar todos</span>
+                                    </label>
+                                    <span class="badge-count-pill" id="edit_eq_count_pill">{{ count($equipmentList) }} equipos</span>
+                                </div>
                             </div>
 
                             <!-- Buscador rápido de equipos -->
@@ -1997,9 +2018,10 @@ table#modulesMasterTable td {
                                 </svg>
                                 <input 
                                     type="text" 
+                                    id="edit_eq_search_input"
                                     class="eq-search-input" 
                                     placeholder="Buscar equipo por nombre, modelo o serie..." 
-                                    onkeyup="filterEquipmentCards(this, 'edit_eq_cards_container')"
+                                    onkeyup="applyEquipmentFilter('edit')"
                                 >
                             </div>
 
@@ -2009,12 +2031,29 @@ table#modulesMasterTable td {
                                     @php
                                         $eqCalibrationText = $eq->name . ($eq->model ? ' (' . $eq->model . ')' : '') . ($eq->serial_number ? ' - S/N: ' . $eq->serial_number : '');
                                         $hasImg = !empty($eq->image) && file_exists(public_path($eq->image));
+                                        $isBlocked = !empty($eq->is_blocked);
+                                        $calStatus = $eq->calibration_status ?? 'sin_calibrar';
+                                        $calLabel = $eq->calibration_label ?? 'Sin calibrar';
+                                        $calColor = match($calStatus) {
+                                            'vigente' => 'background:#dcfce7;color:#166534;',
+                                            'por_vencer' => 'background:#fef3c7;color:#92400e;',
+                                            'vencido' => 'background:#fee2e2;color:#991b1b;',
+                                            default => 'background:#f1f5f9;color:#475569;',
+                                        };
+                                        $opStatus = $eq->status ?? 'Operativo';
+                                        $opColor = $isBlocked ? 'background:#fee2e2;color:#991b1b;' : 'background:#ecfdf5;color:#047857;';
                                     @endphp
                                     <div 
-                                        class="equipment-item-card" 
+                                        class="equipment-item-card {{ $isBlocked ? 'eq-card-blocked' : '' }}" 
                                         data-eq-id="{{ $eq->id }}"
                                         data-eq-text="{{ $eqCalibrationText }}"
-                                        data-search="{{ strtolower($eq->name . ' ' . $eq->model . ' ' . $eq->serial_number) }}"
+                                        data-compatible="{{ implode(',', $eq->compatible_keys ?? ['*']) }}"
+                                        data-status="{{ $opStatus }}"
+                                        data-blocked="{{ $isBlocked ? '1' : '0' }}"
+                                        data-cal-status="{{ $calStatus }}"
+                                        data-cal-label="{{ $calLabel }}"
+                                        data-search="{{ strtolower($eq->name . ' ' . $eq->brand . ' ' . $eq->model . ' ' . $eq->serial_number) }}"
+                                        style="{{ $isBlocked ? 'opacity:0.55;cursor:not-allowed;' : '' }}"
                                         onclick="selectEquipmentCard(this, '{{ $eq->id }}', '{{ addslashes($eqCalibrationText) }}', 'edit')"
                                     >
                                         <div class="eq-card-img-box">
@@ -2028,13 +2067,15 @@ table#modulesMasterTable td {
                                         </div>
                                         <div class="eq-card-info">
                                             <div class="eq-card-name">{{ $eq->name }}</div>
-                                            <div class="eq-card-meta">
+                                            <div class="eq-card-meta" style="flex-wrap: wrap; gap: 4px;">
                                                 @if(!empty($eq->model))
                                                     <span>Mod: {{ $eq->model }}</span>
                                                 @endif
                                                 @if(!empty($eq->serial_number))
                                                     <span class="eq-card-sn-badge">S/N: {{ $eq->serial_number }}</span>
                                                 @endif
+                                                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;{{ $opColor }}">{{ $opStatus }}</span>
+                                                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;{{ $calColor }}">Calib: {{ $calLabel }}</span>
                                             </div>
                                         </div>
                                         <div class="eq-card-radio-indicator">
@@ -2046,11 +2087,12 @@ table#modulesMasterTable td {
                                 @endforeach
                             </div>
 
+                            <div id="edit_eq_calib_warning" style="display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 11.5px; font-weight: 600;"></div>
                             <!-- Hidden inputs para enviar el equipo seleccionado -->
                             <input type="hidden" name="equipment_id" id="edit_equipment_id" required>
                             <input type="hidden" name="calibration_equipment" id="edit_calibration_equipment" required>
                             <div id="edit_eq_validation_msg" style="display: none; color: #ef4444; font-size: 11.5px; font-weight: 600; padding: 4px 6px;">
-                                Por favor selecciona un equipo de medición.
+                                Por favor selecciona un equipo de medición operativo.
                             </div>
                         </div>
                     </div>
@@ -2074,12 +2116,31 @@ table#modulesMasterTable td {
 
 @push('scripts')
 <script>
+    window.EXISTING_MODULE_KEYS = @json(collect($modulesData)->map(fn($m) => ['project_id' => (string) $m['project_id'], 'key' => $m['module_key']])->values());
+
     /* Selection Logic for Equipment Cards */
     function selectEquipmentCard(cardElement, eqId, eqText, modalType) {
+        const isBlocked = cardElement.getAttribute('data-blocked') === '1';
+        if (isBlocked) {
+            const st = cardElement.getAttribute('data-status') || 'No disponible';
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Equipo no disponible',
+                    text: `Este equipo está marcado como "${st}" y no puede asignarse a un monitoreo.`,
+                    icon: 'error',
+                    confirmButtonText: 'Entendido',
+                });
+            } else {
+                alert(`Este equipo está "${st}" y no puede asignarse.`);
+            }
+            return;
+        }
+
         const containerId = modalType === 'edit' ? 'edit_eq_cards_container' : 'create_eq_cards_container';
         const inputId = modalType === 'edit' ? 'edit_equipment_id' : 'create_equipment_id';
         const inputTextId = modalType === 'edit' ? 'edit_calibration_equipment' : 'create_calibration_equipment';
         const valMsgId = modalType === 'edit' ? 'edit_eq_validation_msg' : 'create_eq_validation_msg';
+        const warnBoxId = modalType === 'edit' ? 'edit_eq_calib_warning' : 'create_eq_calib_warning';
 
         // Deseleccionar previas
         document.querySelectorAll(`#${containerId} .equipment-item-card`).forEach(c => c.classList.remove('selected'));
@@ -2095,15 +2156,65 @@ table#modulesMasterTable td {
 
         const valMsg = document.getElementById(valMsgId);
         if (valMsg) valMsg.style.display = 'none';
+
+        const calStatus = cardElement.getAttribute('data-cal-status') || 'sin_calibrar';
+        const calLabel = cardElement.getAttribute('data-cal-label') || 'Sin calibrar';
+        const warnBox = document.getElementById(warnBoxId);
+        if (warnBox) {
+            if (calStatus === 'sin_calibrar' || calStatus === 'vencido') {
+                warnBox.style.display = 'block';
+                warnBox.textContent = `Advertencia de calibración: El equipo seleccionado figura como "${calLabel}". Verifica su certificado antes del monitoreo.`;
+            } else {
+                warnBox.style.display = 'none';
+                warnBox.textContent = '';
+            }
+        }
+    }
+
+    function applyEquipmentFilter(modalType) {
+        const prefix = modalType === 'edit' ? 'edit' : 'create';
+        const containerId = `${prefix}_eq_cards_container`;
+        const searchTerm = (document.getElementById(`${prefix}_eq_search_input`)?.value || '').trim().toLowerCase();
+        const modKey = (document.getElementById(`${prefix}_module_key`)?.value || '').trim().toLowerCase();
+        const showAll = document.getElementById(`${prefix}_show_all_eq`)?.checked || false;
+
+        const cards = document.querySelectorAll(`#${containerId} .equipment-item-card`);
+        let visibleCount = 0;
+
+        cards.forEach(card => {
+            const search = card.getAttribute('data-search') || '';
+            const compat = (card.getAttribute('data-compatible') || '*').split(',');
+            const isSelected = card.classList.contains('selected');
+
+            const matchesText = !searchTerm || search.includes(searchTerm);
+            const matchesModule = showAll || !modKey || compat.includes('*') || compat.includes(modKey) || isSelected;
+
+            const show = matchesText && matchesModule;
+            card.style.display = show ? 'flex' : 'none';
+            if (show) visibleCount++;
+        });
+
+        const countPill = document.getElementById(`${prefix}_eq_count_pill`);
+        if (countPill) countPill.textContent = `${visibleCount} equipos`;
+    }
+
+    function onCreateModuleIdentityChange() {
+        applyEquipmentFilter('create');
+        const projId = (document.getElementById('create_module_project_id')?.value || '').trim();
+        const modKey = (document.getElementById('create_module_key')?.value || '').trim();
+        const warnBox = document.getElementById('create_duplicate_module_warning');
+        const dupCheck = document.getElementById('create_confirm_duplicate');
+
+        const isDup = projId && modKey && (window.EXISTING_MODULE_KEYS || []).some(
+            item => String(item.project_id) === String(projId) && String(item.key) === String(modKey)
+        );
+        if (warnBox) warnBox.style.display = isDup ? 'block' : 'none';
+        if (dupCheck && !isDup) dupCheck.checked = false;
     }
 
     function filterEquipmentCards(inputElement, containerId) {
-        const term = inputElement.value.trim().toLowerCase();
-        const cards = document.querySelectorAll(`#${containerId} .equipment-item-card`);
-        cards.forEach(card => {
-            const search = card.getAttribute('data-search') || '';
-            card.style.display = (!term || search.includes(term)) ? 'flex' : 'none';
-        });
+        const modalType = containerId.startsWith('edit') ? 'edit' : 'create';
+        applyEquipmentFilter(modalType);
     }
 
     function toggleStaffCardSelection(checkbox) {
@@ -2130,6 +2241,23 @@ table#modulesMasterTable td {
             if (valMsg) valMsg.style.display = 'block';
             return false;
         }
+
+        if (modalType === 'create') {
+            const dupBox = document.getElementById('create_duplicate_module_warning');
+            const dupCheck = document.getElementById('create_confirm_duplicate');
+            const descVal = (document.getElementById('create_module_description')?.value || '').trim();
+            if (dupBox && dupBox.style.display !== 'none') {
+                if (!dupCheck || !dupCheck.checked) {
+                    alert('Este tipo de módulo ya existe en el proyecto. Marca la confirmación de módulo adicional para continuar.');
+                    return false;
+                }
+                if (!descVal) {
+                    alert('Especifica el área o sector diferenciador en la descripción para este módulo adicional.');
+                    document.getElementById('create_module_description')?.focus();
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
@@ -2143,6 +2271,12 @@ table#modulesMasterTable td {
             if (prjSelect) {
                 prjSelect.value = defaultProjectId;
             }
+            const warnBox = document.getElementById('create_eq_calib_warning');
+            if (warnBox) { warnBox.style.display = 'none'; warnBox.textContent = ''; }
+            const searchIn = document.getElementById('create_eq_search_input');
+            if (searchIn) searchIn.value = '';
+            const showAllCb = document.getElementById('create_show_all_eq');
+            if (showAllCb) showAllCb.checked = false;
 
             // Reset staff checkboxes
             document.querySelectorAll('#create_staff_container .staff-checkbox-item').forEach(label => {
@@ -2160,9 +2294,11 @@ table#modulesMasterTable td {
             const valMsg = document.getElementById('create_eq_validation_msg');
             if (valMsg) valMsg.style.display = 'none';
 
-            // Reset points to 1 strictly
+            // Dejar puntos vacío para que el usuario defina el alcance real del módulo
             const ptsInput = document.getElementById('create_points_total');
-            if (ptsInput) ptsInput.value = 1;
+            if (ptsInput) ptsInput.value = '';
+
+            onCreateModuleIdentityChange();
 
             modal.classList.add('open');
             setTimeout(() => {
@@ -2246,10 +2382,27 @@ table#modulesMasterTable td {
             targetCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             if (editEqId) editEqId.value = targetCard.getAttribute('data-eq-id');
             if (editCalEq) editCalEq.value = targetCard.getAttribute('data-eq-text');
+            const warnBox = document.getElementById('edit_eq_calib_warning');
+            const cs = targetCard.getAttribute('data-cal-status');
+            const cl = targetCard.getAttribute('data-cal-label');
+            if (warnBox) {
+                if (cs === 'sin_calibrar' || cs === 'vencido') {
+                    warnBox.style.display = 'block';
+                    warnBox.textContent = `Advertencia de calibración: El equipo asignado figura como "${cl}".`;
+                } else {
+                    warnBox.style.display = 'none';
+                }
+            }
         } else {
             if (editEqId) editEqId.value = item.equipment_id || '';
             if (editCalEq) editCalEq.value = item.equipment || '';
         }
+
+        const editShowAll = document.getElementById('edit_show_all_eq');
+        if (editShowAll) editShowAll.checked = false;
+        const editSearch = document.getElementById('edit_eq_search_input');
+        if (editSearch) editSearch.value = '';
+        applyEquipmentFilter('edit');
 
         const modal = document.getElementById('editModuleModal');
         if (modal) modal.classList.add('open');
@@ -2316,20 +2469,25 @@ table#modulesMasterTable td {
     let currentModPage = 1;
     let currentModuleFilter = 'all';
 
+    function normalizeSearchText(str) {
+        return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
     function getMatchingModuleRows() {
-        const searchTerm = document.getElementById('modulesSearchInput')?.value.trim().toLowerCase() || '';
+        const searchTerm = normalizeSearchText(document.getElementById('modulesSearchInput')?.value.trim() || '');
         const rows = Array.from(document.querySelectorAll('#modulesMasterTable tbody tr.module-data-row'));
 
         return rows.filter(row => {
             const rowType = row.getAttribute('data-module-type') || '';
-            const rowSearch = row.getAttribute('data-search') || '';
+            const rowSearch = normalizeSearchText(row.getAttribute('data-search') || '');
 
             const matchesTag = (currentModuleFilter === 'all' || 
                 rowType === currentModuleFilter || 
                 ((currentModuleFilter === 'ergonomia' || currentModuleFilter === 'ergonomia_reba') && (rowType === 'ergonomia' || rowType === 'ergonomia_reba')) ||
                 ((currentModuleFilter === 'ergonomia_rosa' || currentModuleFilter === 'rosa') && (rowType === 'ergonomia_rosa' || rowType === 'rosa')) ||
                 (currentModuleFilter === 'ruido' && (rowType === 'ruido' || rowType === 'ruido_ocupacional')) ||
-                (currentModuleFilter === 'dosimetria' && (rowType === 'dosimetria' || rowType === 'dosimetry'))
+                (currentModuleFilter === 'dosimetria' && (rowType === 'dosimetria' || rowType === 'dosimetry')) ||
+                (currentModuleFilter === 'carga_fuego' && (rowType === 'carga_fuego' || rowType === 'carga_fuego_actividad' || rowType === 'fuego_actividad' || rowType === 'carga_fuego_peso' || rowType === 'fuego_peso'))
             );
             const matchesSearch = (!searchTerm || rowSearch.includes(searchTerm));
 

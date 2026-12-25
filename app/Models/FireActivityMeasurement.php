@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FireActivityMeasurement extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'fire_activity_measurements';
 
@@ -25,10 +27,13 @@ class FireActivityMeasurement extends Model
         'xi_ancho',
         'area_m2',
         'activities',
+        'items',
+        'calculation_result',
         'fire_equipments',
         'qs_mj_m2',
         'qs_mcal_m2',
         'risk_level',
+        'risk_nivel',
         'risk_color',
         'ra_value',
         'observations',
@@ -48,8 +53,11 @@ class FireActivityMeasurement extends Model
         'measurement_date' => 'date',
         'dimensions' => 'array',
         'activities' => 'array',
+        'items' => 'array',
+        'calculation_result' => 'array',
         'fire_equipments' => 'array',
         'images' => 'array',
+        'risk_nivel' => 'integer',
         'yi_largo' => 'float',
         'xi_ancho' => 'float',
         'area_m2' => 'float',

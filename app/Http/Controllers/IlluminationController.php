@@ -48,10 +48,11 @@ class IlluminationController extends Controller
         }
 
         // Las fechas son exclusivas del módulo (no se heredan del proyecto)
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : '';
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : '';
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 
@@ -210,7 +211,7 @@ class IlluminationController extends Controller
     {
         $module = MeasurementModule::findOrFail($moduleId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -219,8 +220,6 @@ class IlluminationController extends Controller
             'measurement_point' => 'required|string|max:255',
             'activity_description' => 'nullable|string|max:255',
             'lighting_type' => 'required|string|in:Natural,Artificial,Mixta',
-            'required_lux' => 'required|numeric|min:0',
-            'measured_lux' => 'required|numeric|min:0',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
             'images.*' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
             'location' => 'nullable|string|max:255',
@@ -230,13 +229,13 @@ class IlluminationController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ], [
+        ], \App\Support\PhysicalRangeRules::illumination()), array_merge([
             'images.*.uploaded' => 'Una o más imágenes superaron el límite de carga del servidor. Las imágenes se optimizarán automáticamente al seleccionarlas.',
             'image.uploaded' => 'La imagen supera el límite de carga del servidor.',
             'images.*.image' => 'Cada archivo debe ser una imagen válida (JPG, PNG, WebP, GIF).',
             'images.*.mimes' => 'Formato de imagen no admitido. Usa JPG, PNG o WebP.',
             'images.*.max' => 'La fotografía no debe superar los 30 MB.',
-        ]);
+        ], \App\Support\PhysicalRangeRules::messages()));
 
         $readings = null;
         if ($request->filled('readings')) {
@@ -322,7 +321,7 @@ class IlluminationController extends Controller
         $module = MeasurementModule::findOrFail($moduleId);
         $measurement = $module->illuminationMeasurements()->findOrFail($measurementId);
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'point_number' => 'nullable|string|max:50',
             'measurement_date' => 'required|date',
             'measurement_time' => 'nullable|string|max:20',
@@ -331,8 +330,6 @@ class IlluminationController extends Controller
             'measurement_point' => 'required|string|max:255',
             'activity_description' => 'nullable|string|max:255',
             'lighting_type' => 'required|string|in:Natural,Artificial,Mixta',
-            'required_lux' => 'required|numeric|min:0',
-            'measured_lux' => 'required|numeric|min:0',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
             'images.*' => 'nullable|image|mimes:jpeg,png,jpg,webp,gif|max:30720',
             'location' => 'nullable|string|max:255',
@@ -342,13 +339,13 @@ class IlluminationController extends Controller
             'observations' => 'nullable|string|max:1000',
             'staff_id' => 'nullable|exists:staff,id',
             'registered_by' => 'nullable|string|max:255',
-        ], [
+        ], \App\Support\PhysicalRangeRules::illumination()), array_merge([
             'images.*.uploaded' => 'Una o más imágenes superaron el límite de carga del servidor. Las imágenes se optimizarán automáticamente al seleccionarlas.',
             'image.uploaded' => 'La imagen supera el límite de carga del servidor.',
             'images.*.image' => 'Cada archivo debe ser una imagen válida (JPG, PNG, WebP, GIF).',
             'images.*.mimes' => 'Formato de imagen no admitido. Usa JPG, PNG o WebP.',
             'images.*.max' => 'La fotografía no debe superar los 30 MB.',
-        ]);
+        ], \App\Support\PhysicalRangeRules::messages()));
 
         $readings = null;
         if ($request->has('readings')) {
@@ -789,10 +786,11 @@ class IlluminationController extends Controller
             $installationName = $module->installation_name ?: $razonSocial;
         }
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : '';
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : '';
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : ($module->created_at ? $module->created_at->format('d/m/Y') : date('d/m/Y'));
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Seguimiento';
 

@@ -380,7 +380,7 @@ function openViewMeasurementModal(item) {
     // Coordenadas UTM y Lat/Lng
     let lat = (item.latitude !== null && item.latitude !== '') ? parseFloat(item.latitude) : NaN;
     let lng = (item.longitude !== null && item.longitude !== '') ? parseFloat(item.longitude) : NaN;
-    let utmZone = item.utm_zone || '19K';
+    let utmZone = item.utm_zone || (window.MetricGeo && item.latitude && item.longitude ? window.MetricGeo.zoneFromLatLng(item.latitude, item.longitude) : "") || "";
     let utmEasting = (item.utm_easting !== null && item.utm_easting !== '') ? parseFloat(item.utm_easting) : NaN;
     let utmNorthing = (item.utm_northing !== null && item.utm_northing !== '') ? parseFloat(item.utm_northing) : NaN;
 

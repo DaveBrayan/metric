@@ -48,10 +48,11 @@ class FireWeightController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : date('Y-m-d', strtotime('-2 days'));
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : date('Y-m-d');
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-2 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Carga de Fuego Ponderada por Peso (NB 58005 / NTP 453)';
 
@@ -557,10 +558,11 @@ class FireWeightController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : date('Y-m-d', strtotime('-2 days'));
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : date('Y-m-d');
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-2 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Carga de Fuego Ponderada por Peso (NB 58005 / NTP 453)';
 

@@ -47,10 +47,11 @@ class FireActivityController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : date('Y-m-d', strtotime('-2 days'));
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : date('Y-m-d');
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-2 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Carga de Fuego Ponderada por Actividad (NB 58005 / NTP 453)';
 
@@ -434,7 +435,7 @@ class FireActivityController extends Controller
         // Location
         $measurement->latitude = $request->input('latitude');
         $measurement->longitude = $request->input('longitude');
-        $measurement->utm_zone = $request->input('utm_zone', '20K');
+        $measurement->utm_zone = \App\Support\GeoUtmHelper::resolveZone($request->input('utm_zone'), $measurement->latitude !== null ? (float)$measurement->latitude : null, $measurement->longitude !== null ? (float)$measurement->longitude : null);
         $measurement->utm_easting = $request->input('utm_easting');
         $measurement->utm_northing = $request->input('utm_northing');
         $measurement->location = $request->input('location');
@@ -739,10 +740,11 @@ class FireActivityController extends Controller
         $defaultInstallation = $projectName . ($companyName ? " - {$companyName}" : '');
         $installationName = $module->installation_name ?: $defaultInstallation;
 
-        $startDateRaw = $module->start_date ? $module->start_date->format('Y-m-d') : date('Y-m-d', strtotime('-2 days'));
-        $endDateRaw = $module->end_date ? $module->end_date->format('Y-m-d') : date('Y-m-d');
-        $startDateFormatted = $module->start_date ? $module->start_date->format('d/m/Y') : date('d/m/Y', strtotime('-2 days'));
-        $endDateFormatted = $module->end_date ? $module->end_date->format('d/m/Y') : date('d/m/Y');
+        $_dates = \App\Support\ModuleReportHelper::resolveDateRange($module);
+        $startDateRaw = $_dates['startDateRaw'];
+        $endDateRaw = $_dates['endDateRaw'];
+        $startDateFormatted = $_dates['startDateFormatted'];
+        $endDateFormatted = $_dates['endDateFormatted'];
 
         $monitoringType = $module->monitoring_type ?: 'Carga de Fuego Ponderada por Actividad (NB 58005 / NTP 453)';
 

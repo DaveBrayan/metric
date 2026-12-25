@@ -3,7 +3,7 @@
          ========================================================================== -->
     <div class="modal-backdrop-custom" id="exportOptionsModal" role="dialog" aria-modal="true"
         aria-labelledby="exportModalTitle">
-        <div class="modal-dialog-illumination" style="max-width: 680px;">
+        <div class="modal-dialog-illumination" style="max-width: 480px;">
             <div class="modal-header-custom">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div
@@ -24,7 +24,7 @@
             </div>
 
             <div class="modal-body-custom" style="padding: 22px 24px;">
-                <div class="export-options-grid">
+                <div class="export-options-grid" style="grid-template-columns: 1fr; gap: 14px;">
                     <!-- Opción 1: Planilla Excel -->
                     <div class="export-option-card excel-theme" onclick="downloadColdStressExcel()">
                         <div>
@@ -57,33 +57,34 @@
                         </button>
                     </div>
 
-                    <!-- Opción 2: Reporte Fotográfico -->
-                    <div class="export-option-card" onclick="openPhotoReportModal()">
+                    <!-- Opción 2: Datos Crudos de Campo (Sin cálculos derivados) -->
+                    <div class="export-option-card" style="border: 1.5px solid #cbd5e1;" onclick="downloadColdStressRawExcel()">
                         <div>
                             <div class="export-card-top">
-                                <div class="export-card-icon photo-icon">
+                                <div class="export-card-icon" style="background: #eff6ff; color: #1d4ed8;">
                                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                         stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path
-                                            d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                                        <circle cx="12" cy="13" r="4" />
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                        <polyline points="14 2 14 8 20 8" />
+                                        <line x1="8" y1="13" x2="16" y2="13" />
+                                        <line x1="8" y1="17" x2="16" y2="17" />
                                     </svg>
                                 </div>
                                 <div class="export-card-body">
-                                    <span class="export-card-badge badge-photo">Catálogo Visual</span>
-                                    <h3>Reporte Fotográfico</h3>
-                                    <p>Catálogo visual con todas las evidencias fotográficas, coordenadas GPS, personal registrador, lecturas de sensación térmica y observaciones por punto.</p>
+                                    <span class="export-card-badge" style="background: #dbeafe; color: #1e40af;">Solo Datos de Campo</span>
+                                    <h3>Exportar Datos Crudos (.xlsx)</h3>
+                                    <p>Registro bruto de lecturas medidas en campo (temperatura, viento, humedad, presión y coordenadas) sin columnas de cálculo ni fórmulas.</p>
                                 </div>
                             </div>
                         </div>
-                        <button type="button" class="export-card-btn photo-btn">
+                        <button type="button" class="export-card-btn" style="background: #1d4ed8; color: #ffffff;">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                                <circle cx="9" cy="9" r="2" />
-                                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
                             </svg>
-                            <span>Ver Reporte Fotográfico</span>
+                            <span>Descargar Datos Crudos (.xlsx)</span>
                         </button>
                     </div>
                 </div>
